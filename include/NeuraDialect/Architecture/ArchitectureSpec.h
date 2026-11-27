@@ -57,7 +57,8 @@ struct LinkDefaults {
 
 // Structure for holding link override configuration.
 struct LinkOverride {
-  int latency = 1;
+  // -1 means that the override does not set the property.
+  int latency = -1;
   int bandwidth = -1;
   int src_cgra_x = -1;
   int src_cgra_y = -1;
