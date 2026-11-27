@@ -553,21 +553,19 @@ void Architecture::applyLinkOverrides(
         bool link_already_exists = linkExists(src_tile, dst_tile);
 
         if (override.existence && !link_already_exists) {
-          // Creates new link.
-          auto link = std::make_unique<Link>(next_link_id++);
+          // Creates a new link with the default properties, stored under its
+          // own id.
+          int new_link_id = next_link_id;
+          createSingleLink(next_link_id, src_tile, dst_tile, link_defaults_);
+          Link *new_link = link_storage_[new_link_id].get();
 
-          // Sets link properties.
+          // Applies the properties that the override sets.
           if (override.latency > 0) {
-            link->setLatency(override.latency);
+            new_link->setLatency(override.latency);
           }
           if (override.bandwidth > 0) {
-            link->setBandwidth(override.bandwidth);
+            new_link->setBandwidth(override.bandwidth);
           }
-
-          // Connects the tiles.
-          link->connect(src_tile, dst_tile);
-          link_storage_[next_link_id] = std::move(link);
-          next_link_id++;
         } else if (!override.existence && link_already_exists) {
           removeLink(override.src_tile_x, override.src_tile_y,
                      override.dst_tile_x, override.dst_tile_y);
