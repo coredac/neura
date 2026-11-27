@@ -10,6 +10,8 @@
 #include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/Twine.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
@@ -286,39 +288,60 @@ static std::string getConstantLiteral(Operation *op) {
 
 namespace mapping_utils {
 // ----- Topology from Architecture -----.
+// Returns the compass name of a unit offset between two tiles, or an empty
+// string for any other offset.
+static StringRef getCompassName(int dc, int dr) {
+  if (dc == 1 && dr == 0)
+    return "EAST";
+  if (dc == -1 && dr == 0)
+    return "WEST";
+  if (dc == 0 && dr == 1)
+    return "NORTH";
+  if (dc == 0 && dr == -1)
+    return "SOUTH";
+  if (dc == 1 && dr == 1)
+    return "NORTHEAST";
+  if (dc == -1 && dr == 1)
+    return "NORTHWEST";
+  if (dc == 1 && dr == -1)
+    return "SOUTHEAST";
+  if (dc == -1 && dr == -1)
+    return "SOUTHWEST";
+  return "";
+}
+
+// Returns the name of the port that leads to the tile at offset (dc, dr).
+// Unit offsets use compass names, and every other offset is named
+// "X<dc>Y<dr>", e.g. "X2Y0" or "X-2Y0".
+static std::string getPortName(int dc, int dr) {
+  assert((dc != 0 || dr != 0) && "A port must lead to another tile.");
+  StringRef compass_name = getCompassName(dc, dr);
+  if (!compass_name.empty())
+    return compass_name.str();
+  return "X" + std::to_string(dc) + "Y" + std::to_string(dr);
+}
+
+// Describes a link. The port names are stored here so that the StringRefs
+// returned by Topology stay valid as long as the Topology exists.
+struct LinkInfo {
+  int src_tile_id;
+  int dst_tile_id;
+  // Port on which the source tile sends over the link.
+  std::string out_port;
+  // Port on which the destination tile receives from the link.
+  std::string in_port;
+};
+
 struct Topology {
-  DenseMap<int, std::pair<int, int>>
-      link_ends; // link_id -> (srcTileId, dstTileId).
+  DenseMap<int, LinkInfo> links;                    // link_id -> LinkInfo.
   DenseMap<int, std::pair<int, int>> tile_location; // tileId -> (x,y).
   DenseMap<std::pair<int, int>, int> coord_to_tile; // (x,y) -> tileId.
 
   StringRef getDirBetween(int src_tile_id, int dst_tile_id) const {
     auto [src_x, src_y] = tile_location.lookup(src_tile_id);
     auto [dst_x, dst_y] = tile_location.lookup(dst_tile_id);
-    int dc = dst_x - src_x, dr = dst_y - src_y;
-    if (dc == 1 && dr == 0)
-      return "EAST";
-    if (dc == -1 && dr == 0)
-      return "WEST";
-    if (dc == 0 && dr == 1)
-      return "NORTH";
-    if (dc == 0 && dr == -1)
-      return "SOUTH";
-    if (dc == 1 && dr == 1)
-      return "NORTHEAST";
-    if (dc == -1 && dr == 1)
-      return "NORTHWEST";
-    if (dc == 1 && dr == -1)
-      return "SOUTHEAST";
-    if (dc == -1 && dr == -1)
-      return "SOUTHWEST";
-    return "LOCAL";
-  }
-  StringRef dirFromLink(int link_id) const {
-    auto it = link_ends.find(link_id);
-    if (it == link_ends.end())
-      return "LOCAL";
-    return getDirBetween(it->second.first, it->second.second);
+    StringRef compass_name = getCompassName(dst_x - src_x, dst_y - src_y);
+    return compass_name.empty() ? StringRef("LOCAL") : compass_name;
   }
   StringRef invertDir(StringRef d) const {
     if (d == "EAST")
@@ -340,10 +363,23 @@ struct Topology {
     return "LOCAL";
   }
   int srcTileOfLink(int link_id) const {
-    return link_ends.lookup(link_id).first;
+    return links.lookup(link_id).src_tile_id;
   }
   int dstTileOfLink(int link_id) const {
-    return link_ends.lookup(link_id).second;
+    return links.lookup(link_id).dst_tile_id;
+  }
+  const LinkInfo &getLinkInfo(int link_id) const {
+    auto it = links.find(link_id);
+    if (it == links.end())
+      llvm::report_fatal_error("[GenerateCodePass] Unknown link id " +
+                               Twine(link_id) + ".");
+    return it->second;
+  }
+  StringRef outPortOfLink(int link_id) const {
+    return getLinkInfo(link_id).out_port;
+  }
+  StringRef inPortOfLink(int link_id) const {
+    return getLinkInfo(link_id).in_port;
   }
   int tileIdAt(int x, int y) const {
     auto it = coord_to_tile.find({x, y});
@@ -363,7 +399,10 @@ static Topology getTopologyFromArchitecture(int per_cgra_rows,
   for (auto *link : architecture.getAllLinks()) {
     auto *src_tile = link->getSrcTile();
     auto *dst_tile = link->getDstTile();
-    topo.link_ends[link->getId()] = {src_tile->getId(), dst_tile->getId()};
+    int dc = dst_tile->getX() - src_tile->getX();
+    int dr = dst_tile->getY() - src_tile->getY();
+    topo.links[link->getId()] = {src_tile->getId(), dst_tile->getId(),
+                                 getPortName(dc, dr), getPortName(-dc, -dr)};
   }
   return topo;
 }
@@ -799,9 +838,8 @@ struct GenerateCodePass
     StringRef producer_direction("LOCAL");
     StringRef consumer_direction("LOCAL");
     if (!links.empty()) {
-      producer_direction = topo.dirFromLink(links.front().link_id);
-      consumer_direction =
-          topo.invertDir(topo.dirFromLink(links.back().link_id));
+      producer_direction = topo.outPortOfLink(links.front().link_id);
+      consumer_direction = topo.inPortOfLink(links.back().link_id);
     }
     return {producer_direction, consumer_direction};
   }
@@ -963,7 +1001,7 @@ struct GenerateCodePass
     int egress_instruction_id =
         base_mov_id >= 0 ? base_mov_id * 10000 + next_synthetic_offset : -1;
     placeSrcEgress(topo, src_tile_id, links.front().time_step,
-                   topo.dirFromLink(links.front().link_id),
+                   topo.outPortOfLink(links.front().link_id),
                    reg_split.src_reg_steps.back().regId,
                    /*asCtrlMov=*/IsCtrl, egress_instruction_id);
     ++next_synthetic_offset;
@@ -979,8 +1017,7 @@ struct GenerateCodePass
       return next_synthetic_offset;
 
     int dst_tile_id = topo.dstTileOfLink(links.back().link_id);
-    StringRef incoming_dir =
-        topo.invertDir(topo.dirFromLink(links.back().link_id));
+    StringRef incoming_dir = topo.inPortOfLink(links.back().link_id);
 
     // The IR-backed mov_id materializes the deposit onto the first post-link
     // register.
@@ -1039,8 +1076,8 @@ struct GenerateCodePass
       int prev_link = links[i - 1].link_id;
       int cur_link = links[i].link_id;
       int mid_tile = topo.srcTileOfLink(cur_link);
-      StringRef incoming_dir = topo.invertDir(topo.dirFromLink(prev_link));
-      StringRef outgoing_dir = topo.dirFromLink(cur_link);
+      StringRef incoming_dir = topo.inPortOfLink(prev_link);
+      StringRef outgoing_dir = topo.outPortOfLink(cur_link);
 
       SmallVector<RegStep, 4> inter_link_regs = collectRegsBetweenLinks(
           regs, links[i - 1].time_step, links[i].time_step);
