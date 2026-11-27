@@ -363,10 +363,10 @@ struct Topology {
     return "LOCAL";
   }
   int srcTileOfLink(int link_id) const {
-    return links.lookup(link_id).src_tile_id;
+    return getLinkInfo(link_id).src_tile_id;
   }
   int dstTileOfLink(int link_id) const {
-    return links.lookup(link_id).dst_tile_id;
+    return getLinkInfo(link_id).dst_tile_id;
   }
   const LinkInfo &getLinkInfo(int link_id) const {
     auto it = links.find(link_id);
@@ -401,8 +401,19 @@ static Topology getTopologyFromArchitecture(int per_cgra_rows,
     auto *dst_tile = link->getDstTile();
     int dc = dst_tile->getX() - src_tile->getX();
     int dr = dst_tile->getY() - src_tile->getY();
-    topo.links[link->getId()] = {src_tile->getId(), dst_tile->getId(),
-                                 getPortName(dc, dr), getPortName(-dc, -dr)};
+    if (dc == 0 && dr == 0)
+      llvm::report_fatal_error("[GenerateCodePass] Link " +
+                               Twine(link->getId()) + " connects tile " +
+                               Twine(src_tile->getId()) + " to itself.");
+    bool inserted =
+        topo.links
+            .try_emplace(link->getId(),
+                         LinkInfo{src_tile->getId(), dst_tile->getId(),
+                                  getPortName(dc, dr), getPortName(-dc, -dr)})
+            .second;
+    if (!inserted)
+      llvm::report_fatal_error("[GenerateCodePass] Duplicate link id " +
+                               Twine(link->getId()) + ".");
   }
   return topo;
 }
