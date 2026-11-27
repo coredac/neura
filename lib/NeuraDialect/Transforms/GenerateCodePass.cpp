@@ -343,25 +343,6 @@ struct Topology {
     StringRef compass_name = getCompassName(dst_x - src_x, dst_y - src_y);
     return compass_name.empty() ? StringRef("LOCAL") : compass_name;
   }
-  StringRef invertDir(StringRef d) const {
-    if (d == "EAST")
-      return "WEST";
-    if (d == "WEST")
-      return "EAST";
-    if (d == "NORTH")
-      return "SOUTH";
-    if (d == "SOUTH")
-      return "NORTH";
-    if (d == "NORTHEAST")
-      return "SOUTHWEST";
-    if (d == "NORTHWEST")
-      return "SOUTHEAST";
-    if (d == "SOUTHEAST")
-      return "NORTHWEST";
-    if (d == "SOUTHWEST")
-      return "NORTHEAST";
-    return "LOCAL";
-  }
   int srcTileOfLink(int link_id) const {
     return getLinkInfo(link_id).src_tile_id;
   }
@@ -1236,7 +1217,7 @@ struct GenerateCodePass
         } else {
           // Computes direction from link destination tile to consumer tile.
           StringRef actual_dir =
-              topo.invertDir(topo.getDirBetween(dst_tile_id, consumer_tile_id));
+              topo.getDirBetween(consumer_tile_id, dst_tile_id);
           setConsumerSourceExact(consumer_operation, value_at_consumer,
                                  actual_dir.str());
         }
