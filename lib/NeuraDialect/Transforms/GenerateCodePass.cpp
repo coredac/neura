@@ -337,12 +337,6 @@ struct Topology {
   DenseMap<int, std::pair<int, int>> tile_location; // tileId -> (x,y).
   DenseMap<std::pair<int, int>, int> coord_to_tile; // (x,y) -> tileId.
 
-  StringRef getDirBetween(int src_tile_id, int dst_tile_id) const {
-    auto [src_x, src_y] = tile_location.lookup(src_tile_id);
-    auto [dst_x, dst_y] = tile_location.lookup(dst_tile_id);
-    StringRef compass_name = getCompassName(dst_x - src_x, dst_y - src_y);
-    return compass_name.empty() ? StringRef("LOCAL") : compass_name;
-  }
   int srcTileOfLink(int link_id) const {
     return getLinkInfo(link_id).src_tile_id;
   }
@@ -1215,11 +1209,13 @@ struct GenerateCodePass
           setConsumerSourceExact(consumer_operation, value_at_consumer,
                                  consumer_direction.str());
         } else {
-          // Computes direction from link destination tile to consumer tile.
-          StringRef actual_dir =
-              topo.getDirBetween(consumer_tile_id, dst_tile_id);
-          setConsumerSourceExact(consumer_operation, value_at_consumer,
-                                 actual_dir.str());
+          // A tile can only read its own in-ports, so the route must end on
+          // the consumer's tile.
+          forwarder->emitError("route ends on tile " +
+                               std::to_string(dst_tile_id) +
+                               ", but its consumer is placed on tile " +
+                               std::to_string(consumer_tile_id));
+          timing_field_error = true;
         }
       } else {
         // Falls back to consumer_direction if consumer placement is unknown.
