@@ -15,6 +15,7 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <map>
 #include <optional>
@@ -288,37 +289,41 @@ static std::string getConstantLiteral(Operation *op) {
 
 namespace mapping_utils {
 // ----- Topology from Architecture -----.
+// Compass names of the unit offsets between two tiles.
+struct CompassName {
+  int dx;
+  int dy;
+  const char *name;
+};
+
+constexpr std::array<CompassName, 8> kCompassNames = {{{1, 0, "EAST"},
+                                                       {-1, 0, "WEST"},
+                                                       {0, 1, "NORTH"},
+                                                       {0, -1, "SOUTH"},
+                                                       {1, 1, "NORTHEAST"},
+                                                       {-1, 1, "NORTHWEST"},
+                                                       {1, -1, "SOUTHEAST"},
+                                                       {-1, -1, "SOUTHWEST"}}};
+
 // Returns the compass name of a unit offset between two tiles, or an empty
 // string for any other offset.
-static StringRef getCompassName(int dc, int dr) {
-  if (dc == 1 && dr == 0)
-    return "EAST";
-  if (dc == -1 && dr == 0)
-    return "WEST";
-  if (dc == 0 && dr == 1)
-    return "NORTH";
-  if (dc == 0 && dr == -1)
-    return "SOUTH";
-  if (dc == 1 && dr == 1)
-    return "NORTHEAST";
-  if (dc == -1 && dr == 1)
-    return "NORTHWEST";
-  if (dc == 1 && dr == -1)
-    return "SOUTHEAST";
-  if (dc == -1 && dr == -1)
-    return "SOUTHWEST";
+static StringRef getCompassName(int dx, int dy) {
+  for (const auto &compass : kCompassNames) {
+    if (compass.dx == dx && compass.dy == dy)
+      return compass.name;
+  }
   return "";
 }
 
-// Returns the name of the port that leads to the tile at offset (dc, dr).
+// Returns the name of the port that leads to the tile at offset (dx, dy).
 // Unit offsets use compass names, and every other offset is named
-// "X<dc>Y<dr>", e.g. "X2Y0" or "X-2Y0".
-static std::string getPortName(int dc, int dr) {
-  assert((dc != 0 || dr != 0) && "A port must lead to another tile.");
-  StringRef compass_name = getCompassName(dc, dr);
+// "X<dx>Y<dy>", e.g. "X2Y0" or "X-2Y0".
+static std::string getPortName(int dx, int dy) {
+  assert((dx != 0 || dy != 0) && "A port must lead to another tile.");
+  StringRef compass_name = getCompassName(dx, dy);
   if (!compass_name.empty())
     return compass_name.str();
-  return "X" + std::to_string(dc) + "Y" + std::to_string(dr);
+  return "X" + std::to_string(dx) + "Y" + std::to_string(dy);
 }
 
 // Describes a link. The port names are stored here so that the StringRefs
@@ -374,9 +379,9 @@ static Topology getTopologyFromArchitecture(int per_cgra_rows,
   for (auto *link : architecture.getAllLinks()) {
     auto *src_tile = link->getSrcTile();
     auto *dst_tile = link->getDstTile();
-    int dc = dst_tile->getX() - src_tile->getX();
-    int dr = dst_tile->getY() - src_tile->getY();
-    if (dc == 0 && dr == 0)
+    int dx = dst_tile->getX() - src_tile->getX();
+    int dy = dst_tile->getY() - src_tile->getY();
+    if (dx == 0 && dy == 0)
       llvm::report_fatal_error("[GenerateCodePass] Link " +
                                Twine(link->getId()) + " connects tile " +
                                Twine(src_tile->getId()) + " to itself.");
@@ -384,7 +389,7 @@ static Topology getTopologyFromArchitecture(int per_cgra_rows,
         topo.links
             .try_emplace(link->getId(),
                          LinkInfo{src_tile->getId(), dst_tile->getId(),
-                                  getPortName(dc, dr), getPortName(-dc, -dr)})
+                                  getPortName(dx, dy), getPortName(-dx, -dy)})
             .second;
     if (!inserted)
       llvm::report_fatal_error("[GenerateCodePass] Duplicate link id " +
