@@ -1,0 +1,253 @@
+# Two layers side by side, joined by skip links. Columns 0-1 form layer 0
+# and columns 2-3 form layer 1. The mesh links between columns 1 and 2 are
+# removed, and each tile (x,y) of layer 0 is linked to tile (x+2,y) of
+# layer 1 in both directions, which models the vertical links of a
+# 3D-stacked CGRA.
+
+architecture:
+  name: "NeuraMultiCgra"
+  version: "1.0"
+
+multi_cgra_defaults:
+  base_topology: "mesh"
+  rows: 1
+  columns: 1
+
+per_cgra_defaults:
+  rows: 4
+  columns: 4
+  ctrl_mem_items: 20
+  base_topology: "mesh"
+
+tile_defaults:
+  num_registers: 32
+  fu_types: ["mac", "add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "vector_reduce", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift"]
+
+link_defaults:
+  latency: 1
+  bandwidth: 32
+
+link_overrides:
+  # Removes the mesh links between columns 1 and 2.
+  - src_tile_x: 1
+    src_tile_y: 0
+    dst_tile_x: 2
+    dst_tile_y: 0
+    existence: false
+
+  - src_tile_x: 2
+    src_tile_y: 0
+    dst_tile_x: 1
+    dst_tile_y: 0
+    existence: false
+
+  - src_tile_x: 1
+    src_tile_y: 1
+    dst_tile_x: 2
+    dst_tile_y: 1
+    existence: false
+
+  - src_tile_x: 2
+    src_tile_y: 1
+    dst_tile_x: 1
+    dst_tile_y: 1
+    existence: false
+
+  - src_tile_x: 1
+    src_tile_y: 2
+    dst_tile_x: 2
+    dst_tile_y: 2
+    existence: false
+
+  - src_tile_x: 2
+    src_tile_y: 2
+    dst_tile_x: 1
+    dst_tile_y: 2
+    existence: false
+
+  - src_tile_x: 1
+    src_tile_y: 3
+    dst_tile_x: 2
+    dst_tile_y: 3
+    existence: false
+
+  - src_tile_x: 2
+    src_tile_y: 3
+    dst_tile_x: 1
+    dst_tile_y: 3
+    existence: false
+
+  # Adds skip links between tile (x,y) and tile (x+2,y).
+  - src_tile_x: 0
+    src_tile_y: 0
+    dst_tile_x: 2
+    dst_tile_y: 0
+    existence: true
+
+  - src_tile_x: 2
+    src_tile_y: 0
+    dst_tile_x: 0
+    dst_tile_y: 0
+    existence: true
+
+  - src_tile_x: 1
+    src_tile_y: 0
+    dst_tile_x: 3
+    dst_tile_y: 0
+    existence: true
+
+  - src_tile_x: 3
+    src_tile_y: 0
+    dst_tile_x: 1
+    dst_tile_y: 0
+    existence: true
+
+  - src_tile_x: 0
+    src_tile_y: 1
+    dst_tile_x: 2
+    dst_tile_y: 1
+    existence: true
+
+  - src_tile_x: 2
+    src_tile_y: 1
+    dst_tile_x: 0
+    dst_tile_y: 1
+    existence: true
+
+  - src_tile_x: 1
+    src_tile_y: 1
+    dst_tile_x: 3
+    dst_tile_y: 1
+    existence: true
+
+  - src_tile_x: 3
+    src_tile_y: 1
+    dst_tile_x: 1
+    dst_tile_y: 1
+    existence: true
+
+  - src_tile_x: 0
+    src_tile_y: 2
+    dst_tile_x: 2
+    dst_tile_y: 2
+    existence: true
+
+  - src_tile_x: 2
+    src_tile_y: 2
+    dst_tile_x: 0
+    dst_tile_y: 2
+    existence: true
+
+  - src_tile_x: 1
+    src_tile_y: 2
+    dst_tile_x: 3
+    dst_tile_y: 2
+    existence: true
+
+  - src_tile_x: 3
+    src_tile_y: 2
+    dst_tile_x: 1
+    dst_tile_y: 2
+    existence: true
+
+  - src_tile_x: 0
+    src_tile_y: 3
+    dst_tile_x: 2
+    dst_tile_y: 3
+    existence: true
+
+  - src_tile_x: 2
+    src_tile_y: 3
+    dst_tile_x: 0
+    dst_tile_y: 3
+    existence: true
+
+  - src_tile_x: 1
+    src_tile_y: 3
+    dst_tile_x: 3
+    dst_tile_y: 3
+    existence: true
+
+  - src_tile_x: 3
+    src_tile_y: 3
+    dst_tile_x: 1
+    dst_tile_y: 3
+    existence: true
+
+tile_overrides:
+  # Enable memory FU only on the 7 boundary tiles:
+  # left column (0,0)..(0,3) and top/bottom row continuation (1,0)..(3,0).
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 0
+    tile_y: 0
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 0
+    tile_y: 1
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 0
+    tile_y: 2
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 0
+    tile_y: 3
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 1
+    tile_y: 0
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 2
+    tile_y: 0
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+  - cgra_x: 0
+    cgra_y: 0
+    tile_x: 3
+    tile_y: 0
+    fu_types: ["add", "mul", "div", "fadd", "fmul", "fdiv", "logic", "cmp", "sel", "type_conv", "vfmul", "fadd_fadd", "fmul_fadd", "grant", "loop_control", "phi", "constant", "return", "alloca", "shift", "mem", "mem_indexed"]
+    num_registers: 32
+    existence: true
+
+extensions:
+  crossbar: false
+
+simulator:
+  execution_model: "serial"
+
+  logging:
+    enabled: true
+    file: "output.log"
+
+  driver:
+    name: "Driver"
+    frequency: "1GHz"
+
+  device:
+    name: "Device"
+    frequency: "1GHz"
+    bind_to_architecture: true
