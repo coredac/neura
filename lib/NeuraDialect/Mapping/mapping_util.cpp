@@ -13,6 +13,7 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
+#include <algorithm>
 #include <cassert>
 
 #define DEBUG_TYPE "neura-mapping"
@@ -273,6 +274,7 @@ int mlir::neura::calculateRecMii(
 int mlir::neura::calculateResMii(Region &region,
                                  const Architecture &architecture) {
   int num_ops = 0;
+  std::map<OperationKind, int> kind_to_num_ops;
 
   // Count all "compute" operations (non-terminators, non-block ops).
   region.walk([&](Operation *op) {
@@ -288,6 +290,7 @@ int mlir::neura::calculateResMii(Region &region,
       return;
     }
     ++num_ops;
+    ++kind_to_num_ops[getOperationKindFromMlirOp(op)];
   });
 
   LLVM_DEBUG(llvm::dbgs() << "[calculateResMii] Total operations: " << num_ops
@@ -296,7 +299,43 @@ int mlir::neura::calculateResMii(Region &region,
   // Avoid divide-by-zero
   int num_tiles = std::max(1, architecture.getNumTiles());
 
-  return llvm::divideCeil(num_ops, num_tiles);
+  int res_mii = llvm::divideCeil(num_ops, num_tiles);
+
+  // Collects the tiles that can execute each operation kind in use.
+  std::vector<Tile *> tiles = architecture.getAllTiles();
+  std::map<OperationKind, std::set<int>> kind_to_tile_ids;
+  for (const auto &[kind, num_ops_of_kind] : kind_to_num_ops) {
+    std::set<int> &tile_ids = kind_to_tile_ids[kind];
+    for (Tile *tile : tiles) {
+      if (tile->canSupportOperation(kind)) {
+        tile_ids.insert(tile->getId());
+      }
+    }
+  }
+
+  // A tile executes one operation per time step, so the operations that can
+  // only run within a set of tiles need ceil(#ops / #tiles in the set) steps.
+  // Applies this bound to the tile set of each kind, counting every kind that
+  // is confined to that set.
+  for (const auto &[kind, tile_ids] : kind_to_tile_ids) {
+    // The mapper reports an operation that no tile can execute.
+    if (tile_ids.empty()) {
+      continue;
+    }
+    int num_confined_ops = 0;
+    for (const auto &[other_kind, other_tile_ids] : kind_to_tile_ids) {
+      if (!other_tile_ids.empty() &&
+          std::includes(tile_ids.begin(), tile_ids.end(),
+                        other_tile_ids.begin(), other_tile_ids.end())) {
+        num_confined_ops += kind_to_num_ops[other_kind];
+      }
+    }
+    int num_confined_tiles = static_cast<int>(tile_ids.size());
+    int confined_mii = llvm::divideCeil(num_confined_ops, num_confined_tiles);
+    res_mii = std::max(res_mii, confined_mii);
+  }
+
+  return res_mii;
 }
 
 std::vector<Operation *>

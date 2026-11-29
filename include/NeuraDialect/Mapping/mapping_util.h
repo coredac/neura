@@ -38,7 +38,8 @@ SmallVector<RecurrenceCycle, 4> collectRecurrenceCycles(Region &region);
 // Calculates RecMII from recurrence cycles, defaulting to one when none exist.
 int calculateRecMii(llvm::ArrayRef<RecurrenceCycle> recurrence_cycles);
 
-// Calculates ResMII: ceil(#ops / #tiles).
+// Calculates ResMII: the largest ceil(#ops / #tiles) over all tiles and over
+// the tiles that provide the function unit of each operation kind.
 int calculateResMii(Region &region, const Architecture &architecture);
 
 // Returns topologically sorted operations in region.
