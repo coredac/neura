@@ -163,6 +163,16 @@ public:
   virtual ResourceKind getKind() const = 0;
 };
 
+// Orders resources of one kind by id. The mapper iterates sets of tiles and
+// links while it places and routes, so their order must not depend on heap
+// addresses, which differ between runs and machines. Relies on ids being
+// unique among the tiles, and among the links, of one architecture.
+struct ResourceIdLess {
+  bool operator()(const BasicResource *lhs, const BasicResource *rhs) const {
+    return lhs->getId() < rhs->getId();
+  }
+};
+
 //===----------------------------------------------------------------------===//
 // Forward declaration for use in Tile.
 class Tile;
@@ -245,10 +255,10 @@ public:
 
   void linkDstTile(Link *link, Tile *tile);
   void unlinkDstTile(Link *link, Tile *tile);
-  const std::set<Tile *> &getDstTiles() const;
-  const std::set<Tile *> &getSrcTiles() const;
-  const std::set<Link *> &getOutLinks() const;
-  const std::set<Link *> &getInLinks() const;
+  const std::set<Tile *, ResourceIdLess> &getDstTiles() const;
+  const std::set<Tile *, ResourceIdLess> &getSrcTiles() const;
+  const std::set<Link *, ResourceIdLess> &getOutLinks() const;
+  const std::set<Link *, ResourceIdLess> &getInLinks() const;
 
   void addFunctionUnit(std::unique_ptr<FunctionUnit> func_unit) {
     assert(func_unit && "Cannot add null function unit");
@@ -288,10 +298,10 @@ public:
 private:
   int id;
   int x, y;
-  std::set<Tile *> src_tiles;
-  std::set<Tile *> dst_tiles;
-  std::set<Link *> in_links;
-  std::set<Link *> out_links;
+  std::set<Tile *, ResourceIdLess> src_tiles;
+  std::set<Tile *, ResourceIdLess> dst_tiles;
+  std::set<Link *, ResourceIdLess> in_links;
+  std::set<Link *, ResourceIdLess> out_links;
   std::vector<std::unique_ptr<FunctionUnit>>
       functional_unit_storage;               // Owns FUs.
   std::set<FunctionUnit *> functional_units; // Non-owning, for fast lookup.
