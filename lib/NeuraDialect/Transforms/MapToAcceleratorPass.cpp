@@ -388,8 +388,20 @@ struct MapToAcceleratorPass
                  << ii << "\n");
       LLVM_DEBUG(mapping_state.dumpOpToLocs(llvm::dbgs()));
     }
-    llvm::errs()
-        << "[MapToAcceleratorPass] Mapping failed for all target II values.\n";
+    // The II cannot exceed the control memory items of a tile, which hold one
+    // configuration per time step of the schedule.
+    if (possible_min_ii > max_ii) {
+      op.emitError() << "minimum II " << possible_min_ii
+                     << " (rec_mii = " << rec_mii << ", res_mii = " << res_mii
+                     << ") exceeds the " << max_ii
+                     << " control memory items (ctrl_mem_items) of the "
+                        "architecture";
+    } else {
+      op.emitError() << "no mapping found for any II from " << possible_min_ii
+                     << " to " << max_ii
+                     << ", the control memory items (ctrl_mem_items) of the "
+                        "architecture";
+    }
     return false;
   }
 
