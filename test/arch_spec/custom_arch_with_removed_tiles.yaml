@@ -7,7 +7,7 @@ multi_cgra_defaults:
   rows: 1
   columns: 1
 
-cgra_defaults:
+per_cgra_defaults:
   rows: 4
   columns: 4
   ctrl_mem_items: 20
