@@ -9,7 +9,7 @@ multi_cgra_defaults:
   memory:
     capacity: 2048
 
-cgra_defaults:
+per_cgra_defaults:
   rows: 4
   columns: 4
   ctrl_mem_items: 20
