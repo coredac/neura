@@ -88,6 +88,8 @@ OperationKind getOperationKindFromMlirOp(Operation *op) {
     return IAlloca;
 
   // Logical operations
+  if (isa<neura::AndOp>(op))
+    return IAnd;
   if (isa<neura::OrOp>(op))
     return IOr;
   if (isa<neura::NotOp>(op))
@@ -124,9 +126,9 @@ OperationKind getOperationKindFromMlirOp(Operation *op) {
     return IMac;
 
   // Control flow operations
-  if (isa<neura::ReturnOp>(op))
+  if (isa<neura::ReturnOp, neura::ReturnVoidOp, neura::ReturnValueOp>(op))
     return IReturn;
-  if (isa<neura::PhiOp>(op))
+  if (isa<neura::PhiOp, neura::PhiStartOp>(op))
     return IPhi;
 
   // Data movement operations
@@ -148,6 +150,12 @@ OperationKind getOperationKindFromMlirOp(Operation *op) {
   // Loop control operations
   if (isa<neura::LoopControlOp>(op))
     return ILoopControl;
+
+  // Counter operations
+  if (isa<neura::CounterOp>(op))
+    return ICounter;
+  if (isa<neura::ExtractPredicateOp>(op))
+    return IExtractPredicate;
 
   // Constant operations
   if (isa<neura::ConstantOp>(op))
