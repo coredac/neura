@@ -272,7 +272,7 @@ struct MapToAcceleratorPass
     int res_mii = calculateResMii(region, architecture);
 
     const int possible_min_ii = std::max(rec_mii, res_mii);
-    const int max_ii = architecture.getMaxCtrlMemItems();
+    const int kMaxCtrlMemItems = architecture.getMaxCtrlMemItems();
 
     std::vector<Operation *> topologically_sorted_ops =
         getTopologicallySortedOps(region);
@@ -333,7 +333,7 @@ struct MapToAcceleratorPass
       }
     });
     // assert(false);
-    for (int ii = possible_min_ii; ii <= max_ii; ++ii) {
+    for (int ii = possible_min_ii; ii <= kMaxCtrlMemItems; ++ii) {
       LLVM_DEBUG(llvm::dbgs()
                  << "[MapToAcceleratorPass] Start mapping with target II of "
                  << ii << "\n");
@@ -390,15 +390,15 @@ struct MapToAcceleratorPass
     }
     // The II cannot exceed the control memory items of a tile, which hold one
     // configuration per time step of the schedule.
-    if (possible_min_ii > max_ii) {
+    if (possible_min_ii > kMaxCtrlMemItems) {
       op.emitError() << "minimum II " << possible_min_ii
                      << " (rec_mii = " << rec_mii << ", res_mii = " << res_mii
-                     << ") exceeds the " << max_ii
+                     << ") exceeds the " << kMaxCtrlMemItems
                      << " control memory items (ctrl_mem_items) of the "
                         "architecture";
     } else {
       op.emitError() << "no mapping found for any II from " << possible_min_ii
-                     << " to " << max_ii
+                     << " to " << kMaxCtrlMemItems
                      << ", the control memory items (ctrl_mem_items) of the "
                         "architecture";
     }
