@@ -598,8 +598,10 @@ void Architecture::computeHopDistances() {
       for (Link *link : tile->getOutLinks()) {
         Tile *dst_tile = link->getDstTile();
         if (distances[dst_tile->getId()] == -1) {
-          distances[dst_tile->getId()] = distances[tile->getId()] + 1;
+          auto dst_tile_distance = distances[tile->getId()] + 1;
+          distances[dst_tile->getId()] = dst_tile_distance;
           queue.push(dst_tile);
+          max_hop_distance_ = std::max(max_hop_distance_, dst_tile_distance);
         }
       }
     }

@@ -490,6 +490,7 @@ public:
   int getPerCgraColumns() const { return per_cgra_columns_; }
   int getMaxCtrlMemItems() const { return max_ctrl_mem_items_; }
   int getGlobalReduceEntries() const { return global_reduce_entries_; }
+  int getMaxHopDistance() const { return max_hop_distance_; }
 
   Link *getLink(int id);
   Link *getLink(int src_tile_x, int src_tile_y, int dst_tile_x, int dst_tile_y);
@@ -584,6 +585,7 @@ private:
   // Holds the fewest link hops from the tile with the first index as id to
   // the tile with the second index as id. -1 means no route exists.
   std::vector<std::vector<int>> hop_distances_;
+  int max_hop_distance_ = 0;
 
   int multi_cgra_rows_;
   int multi_cgra_columns_;
