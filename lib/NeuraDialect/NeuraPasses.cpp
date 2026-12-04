@@ -27,6 +27,7 @@ void mlir::neura::registerNeuraConversionPassPipeline() {
         pm.addPass(mlir::createLowerMemRefToNeuraPass());
         pm.addPass(mlir::createLowerBuiltinToNeuraPass());
         pm.addPass(mlir::createLowerLlvmToNeuraPass());
+        pm.addPass(mlir::createVerifyLoweringToNeuraPass());
         pm.addPass(mlir::createPrintOpGraphPass(os));
 
         pm.addPass(mlir::neura::createCanonicalizeReturnPass());
