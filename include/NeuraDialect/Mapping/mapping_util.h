@@ -59,9 +59,10 @@ std::vector<std::pair<Operation *, int>> flatten_level_buckets(
     const std::vector<std::vector<Operation *>> &level_buckets,
     const std::set<Operation *> &critical_ops);
 
-// Gets the physical hops from the producers to the tile, which is used for
+// Gets the link hops from the producers to the tile, which is used for
 // estimating the award of a location for placement.
 int getPhysicalHops(const std::vector<Operation *> &producers, Tile *tile,
+                    const Architecture &architecture,
                     const MappingState &mapping_state);
 
 Operation *getMaterializedProducer(Value operand);

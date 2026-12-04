@@ -11,7 +11,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cassert>
@@ -45,6 +44,7 @@ constexpr int kAwardProximityScale = 1;
 constexpr int kAwardBackwardProximityScale = 1;
 constexpr int kAwardBaseMultiplier = 1;
 constexpr int kAwardCriticalBonusDiv = 1;
+constexpr int kUnreachableHops = 1000;
 
 // Congestion penalty coefficients (tunable).
 constexpr int kStrongCongestionPenalty = 60; // used for high fan-in ops (>=3)
@@ -182,6 +182,14 @@ bool is_non_materialized(Operation *op) {
 } // namespace mlir
 
 namespace {
+// Returns the link hops from src_tile to dst_tile for the award, or
+// kUnreachableHops when no route connects them.
+int getHopsForAward(const Architecture &architecture, Tile *src_tile,
+                    Tile *dst_tile) {
+  int hops = architecture.getHopDistance(src_tile, dst_tile);
+  return hops < 0 ? kUnreachableHops : hops;
+}
+
 // Traverses (backward) the operation graph starting from the given operation
 // towards reserve_value.
 void traverseAlongPath(Operation *op, Value reserve_value,
@@ -955,10 +963,10 @@ Operation *mlir::neura::getMaterializedProducer(Value operand) {
 }
 
 int mlir::neura::getPhysicalHops(const std::vector<Operation *> &producers,
-                                 Tile *tile,
+                                 Tile *tile, const Architecture &architecture,
                                  const MappingState &mapping_state) {
 
-  // Counts the number of physical hops from the producers to the tile.
+  // Counts the number of link hops from the producers to the tile.
   int hops = 0;
 
   for (Operation *producer : producers) {
@@ -970,8 +978,7 @@ int mlir::neura::getPhysicalHops(const std::vector<Operation *> &producers,
     MappingLoc producer_loc = producer_locs.back();
     Tile *producer_tile = dyn_cast<Tile>(producer_loc.resource);
     assert(producer_tile && "Producer location must be a Tile");
-    hops += std::abs(producer_tile->getX() - tile->getX()) +
-            std::abs(producer_tile->getY() - tile->getY());
+    hops += getHopsForAward(architecture, producer_tile, tile);
   }
   return hops;
 }
@@ -1200,13 +1207,15 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
     int tile_award = 0;
 
     // Computes proximity bonus to producers. Closer tiles get higher scores.
-    int hops_to_producers = getPhysicalHops(producers, tile, mapping_state);
-    // Calculates the maximum possible distance.
-    int kMaxDist =
-        (architecture.getPerCgraRows() + architecture.getPerCgraColumns() - 2);
+    int hops_to_producers =
+        getPhysicalHops(producers, tile, architecture, mapping_state);
+    // Uses the largest hop distance between connected tiles as the maximum
+    // distance. Unreachable pairs exceed it, so their bonus is negative.
+    int kMaxDist = architecture.getMaxHopDistance();
+    assert(kMaxDist < kUnreachableHops &&
+           "Hop distance reaches the unreachable penalty");
     int max_hops = static_cast<int>(producers.size()) * kMaxDist;
-    int proximity_bonus =
-        std::max(0, max_hops - hops_to_producers) * kAwardProximityScale;
+    int proximity_bonus = (max_hops - hops_to_producers) * kAwardProximityScale;
     tile_award += proximity_bonus;
 
     // Computes proximity bonus to backward users. Closer is better for
@@ -1214,10 +1223,8 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
     for (MappingLoc &backward_user_loc : backward_users_locs) {
       Tile *backward_tile = dyn_cast<Tile>(backward_user_loc.resource);
       if (backward_tile) {
-        int backward_hops = std::abs(backward_tile->getX() - tile->getX()) +
-                            std::abs(backward_tile->getY() - tile->getY());
-        tile_award += std::max(0, (kMaxDist - backward_hops) *
-                                      kAwardBackwardProximityScale);
+        int backward_hops = getHopsForAward(architecture, tile, backward_tile);
+        tile_award += (kMaxDist - backward_hops) * kAwardBackwardProximityScale;
       }
     }
 
