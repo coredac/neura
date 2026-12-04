@@ -505,6 +505,10 @@ public:
   std::vector<Tile *> getAllTiles() const;
   std::vector<Link *> getAllLinks() const;
 
+  // Returns the fewest link hops from src_tile to dst_tile, or -1 when no
+  // route connects them.
+  int getHopDistance(const Tile *src_tile, const Tile *dst_tile) const;
+
   // Checks if the architecture supports counter operations.
   bool canSupportCounter() const;
 
@@ -564,6 +568,9 @@ private:
   void createKingMeshLinks(int &link_id, const LinkDefaults &link_defaults);
   void createRingLinks(int &link_id, const LinkDefaults &link_defaults);
 
+  // Computes the hop distances between all tiles from the final links.
+  void computeHopDistances();
+
   // Architecture components: tiles, links, and their mappings.
   // Memory is now modeled as part of Tile class.
   std::map<int, std::unique_ptr<Tile>>
@@ -574,6 +581,9 @@ private:
       id_to_tile_; // Maps unique tile_id to Tile pointer.
   std::unordered_map<std::pair<int, int>, Tile *, PairHash>
       coord_to_tile_; // Maps (x,y) coordinates to Tile pointer.
+  // Holds the fewest link hops from the tile with the first index as id to
+  // the tile with the second index as id. -1 means no route exists.
+  std::vector<std::vector<int>> hop_distances_;
 
   int multi_cgra_rows_;
   int multi_cgra_columns_;
