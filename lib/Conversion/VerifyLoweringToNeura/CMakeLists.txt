@@ -10,7 +10,5 @@ add_mlir_conversion_library(MLIRNeuraVerifyLoweringToNeuraPass
     MLIRIR
     MLIRPass
     MLIRSupport
-    MLIRFuncDialect
-    MLIRMemRefDialect
     MLIRNeura
 )

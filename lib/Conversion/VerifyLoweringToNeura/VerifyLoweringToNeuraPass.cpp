@@ -1,12 +1,12 @@
 #include "Common/AcceleratorAttrs.h"
+#include "Conversion/LoweringExemptOps.h"
 #include "Conversion/NeuraConversionPasses.h"
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
-#include "mlir/Dialect/Func/IR/FuncOps.h"
-#include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "mlir/Pass/Pass.h"
+#include "llvm/ADT/STLExtras.h"
 
 using namespace mlir;
 
@@ -23,15 +23,14 @@ bool isAcceleratedByNeura(Operation *op) {
 }
 
 // Returns true if the operation has to be in the neura dialect once the
-// lowering is done. func.return and memref.alloc are exempt: pipelines that do
-// not run lower-llvm-to-neura keep func.return, lower-memref-to-neura has no
-// pattern for memref.alloc, and the later passes accept both.
+// lowering is done, that is, if it is neither a neura operation nor one of the
+// exempt operations.
 bool needsLoweringToNeura(Operation *op) {
-  if (isa<func::ReturnOp, memref::AllocOp>(op)) {
-    return false;
-  }
-  return op->getName().getDialectNamespace() !=
-         neura::NeuraDialect::getDialectNamespace();
+  OperationName name = op->getName();
+  return name.getDialectNamespace() !=
+             neura::NeuraDialect::getDialectNamespace() &&
+         !llvm::is_contained(neura::kOpsExemptFromLoweringToNeura,
+                             name.getStringRef());
 }
 
 struct VerifyLoweringToNeuraPass

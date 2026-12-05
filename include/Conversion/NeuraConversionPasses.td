@@ -80,9 +80,9 @@ def VerifyLoweringToNeura : Pass<"verify-lowering-to-neura", "ModuleOp"> {
     inside a function or a neura.kernel assigned to the neura accelerator. The
     lower-*-to-neura passes leave an operation in place when they have no
     pattern for it, so this pass is run after the last of them to name the
-    operations that have no lowering. func.return and memref.alloc are not
-    reported, because the passes that follow accept them. It does not change
-    the IR.
+    operations that have no lowering. The operations listed in
+    Conversion/LoweringExemptOps.h are not reported, because the passes that
+    follow accept them. It does not change the IR.
   }];
   let constructor = "mlir::createVerifyLoweringToNeuraPass()";
 }
