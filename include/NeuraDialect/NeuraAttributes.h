@@ -59,6 +59,27 @@ constexpr llvm::StringLiteral kModePredicate = "predicate";
 constexpr llvm::StringLiteral kOpFused = "fused_op";
 constexpr llvm::StringLiteral kNeuraFusedOp = "neura.fused_op";
 
+// Relations of a neura.fcmp comparison type, held in the cmpType attribute.
+constexpr llvm::StringLiteral kCmpEq = "eq";
+constexpr llvm::StringLiteral kCmpNe = "ne";
+constexpr llvm::StringLiteral kCmpLt = "lt";
+constexpr llvm::StringLiteral kCmpLe = "le";
+constexpr llvm::StringLiteral kCmpGt = "gt";
+constexpr llvm::StringLiteral kCmpGe = "ge";
+
+// Prefixes of a neura.fcmp comparison type. With a NaN operand, an ordered
+// comparison is false and an unordered one is true.
+constexpr llvm::StringLiteral kFCmpOrderedPrefix = "o";
+constexpr llvm::StringLiteral kFCmpUnorderedPrefix = "u";
+
+// Comparison types of neura.fcmp that only test whether an operand is NaN.
+constexpr llvm::StringLiteral kFCmpOrd = "ord";
+constexpr llvm::StringLiteral kFCmpUno = "uno";
+
+// Ordered less-than and greater-than comparison types of neura.fcmp.
+constexpr llvm::StringLiteral kFCmpOlt = "olt";
+constexpr llvm::StringLiteral kFCmpOgt = "ogt";
+
 } // namespace val
 
 } // namespace attr
