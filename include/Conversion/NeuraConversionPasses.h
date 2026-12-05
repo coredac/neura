@@ -21,6 +21,7 @@ std::unique_ptr<mlir::Pass> createLowerBuiltinToNeuraPass();
 std::unique_ptr<mlir::Pass> createLowerTorchToNeuraPass();
 std::unique_ptr<mlir::Pass> createLowerAffineToNeuraPass();
 std::unique_ptr<mlir::Pass> createExpandMemrefCopyPass();
+std::unique_ptr<mlir::Pass> createVerifyLoweringToNeuraPass();
 
 #define GEN_PASS_REGISTRATION
 #include "Conversion/NeuraConversionPasses.h.inc"
