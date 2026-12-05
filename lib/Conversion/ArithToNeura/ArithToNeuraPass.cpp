@@ -1,5 +1,6 @@
 #include "Common/AcceleratorAttrs.h"
 #include "Conversion/NeuraConversionPasses.h"
+#include "NeuraDialect/NeuraAttributes.h"
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -322,8 +323,9 @@ struct ArithMinimumFToNeuraFCmpSel
 
     // minimumf(a, b) → sel(fcmp(a, b, "olt"), a, b)
     // "olt" = ordered less-than: true when a < b (false if either is NaN).
-    Value cmp = rewriter.create<neura::FCmpOp>(loc, result_type, lhs, rhs,
-                                               rewriter.getStringAttr("olt"));
+    Value cmp = rewriter.create<neura::FCmpOp>(
+        loc, result_type, lhs, rhs,
+        rewriter.getStringAttr(attr::val::kFCmpOlt));
     rewriter.replaceOpWithNewOp<neura::SelOp>(op, result_type, cmp, lhs, rhs);
     return success();
   }
@@ -342,8 +344,9 @@ struct ArithMaximumFToNeuraFCmpSel
 
     // maximumf(a, b) → sel(fcmp(a, b, "ogt"), a, b)
     // "ogt" = ordered greater-than: true when a > b (false if either is NaN).
-    Value cmp = rewriter.create<neura::FCmpOp>(loc, result_type, lhs, rhs,
-                                               rewriter.getStringAttr("ogt"));
+    Value cmp = rewriter.create<neura::FCmpOp>(
+        loc, result_type, lhs, rhs,
+        rewriter.getStringAttr(attr::val::kFCmpOgt));
     rewriter.replaceOpWithNewOp<neura::SelOp>(op, result_type, cmp, lhs, rhs);
     return success();
   }

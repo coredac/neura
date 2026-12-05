@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "NeuraDialect/NeuraAttributes.h"
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -1565,9 +1566,9 @@ bool handleFCmpOp(
   StringRef cmp_type = op.getCmpType();
   bool is_unordered = std::isnan(lhs.value) || std::isnan(rhs.value);
   // Evaluates the comparison based on the specified type.
-  if (cmp_type == "ord") {
+  if (cmp_type == neura::attr::val::kFCmpOrd) {
     fcmp_result = !is_unordered;
-  } else if (cmp_type == "uno") {
+  } else if (cmp_type == neura::attr::val::kFCmpUno) {
     fcmp_result = is_unordered;
   } else {
     // Splits off the "o" (ordered) or "u" (unordered) prefix that the arith
@@ -1575,18 +1576,19 @@ bool handleFCmpOp(
     StringRef relation = cmp_type;
     bool has_order_prefix =
         relation.size() == 3 &&
-        (relation.consume_front("o") || relation.consume_front("u"));
-    if (relation == "eq") {
+        (relation.consume_front(neura::attr::val::kFCmpOrderedPrefix) ||
+         relation.consume_front(neura::attr::val::kFCmpUnorderedPrefix));
+    if (relation == neura::attr::val::kCmpEq) {
       fcmp_result = (lhs.value == rhs.value);
-    } else if (relation == "ne") {
+    } else if (relation == neura::attr::val::kCmpNe) {
       fcmp_result = (lhs.value != rhs.value);
-    } else if (relation == "le") {
+    } else if (relation == neura::attr::val::kCmpLe) {
       fcmp_result = (lhs.value <= rhs.value);
-    } else if (relation == "lt") {
+    } else if (relation == neura::attr::val::kCmpLt) {
       fcmp_result = (lhs.value < rhs.value);
-    } else if (relation == "ge") {
+    } else if (relation == neura::attr::val::kCmpGe) {
       fcmp_result = (lhs.value >= rhs.value);
-    } else if (relation == "gt") {
+    } else if (relation == neura::attr::val::kCmpGt) {
       fcmp_result = (lhs.value > rhs.value);
     } else {
       if (isVerboseMode()) {
@@ -1598,7 +1600,8 @@ bool handleFCmpOp(
     // With a NaN operand, an ordered comparison is false and an unordered one
     // is true, whatever the relation is.
     if (has_order_prefix && is_unordered) {
-      fcmp_result = cmp_type.starts_with("u");
+      fcmp_result =
+          cmp_type.starts_with(neura::attr::val::kFCmpUnorderedPrefix);
     }
   }
 
