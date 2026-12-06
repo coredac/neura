@@ -97,7 +97,9 @@ enum OperationKind {
   // Configured MAC operation.
   IMac = 43,
   // Vector reduction operations.
-  VReduceAdd = 44
+  VReduceAdd = 44,
+  // Exponential operations.
+  FExp2 = 45
 };
 
 // Maps hardware resource names to their supported operations.
@@ -113,6 +115,7 @@ static const std::map<std::string, std::vector<OperationKind>>
         {"fadd", {FAdd, FSub}},
         {"fmul", {FMul}},
         {"fdiv", {FDiv}},
+        {"exp2", {FExp2}},
 
         // Memory operations.
         {"mem", {ILoad, IStore}},
