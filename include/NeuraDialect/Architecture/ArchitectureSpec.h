@@ -27,7 +27,7 @@ struct TileDefaults {
       "fadd_fadd",   "fmul_fadd",     "grant",   "loop_control",
       "phi",         "constant",      "mem",     "return",
       "mem_indexed", "alloca",        "counter", "extract_predicate",
-      "mac",         "vector_reduce", "exp2"};
+      "mac",         "vector_reduce", "fexp2"};
 };
 
 // Structure for holding memory configuration.

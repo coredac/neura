@@ -115,7 +115,7 @@ static const std::map<std::string, std::vector<OperationKind>>
         {"fadd", {FAdd, FSub}},
         {"fmul", {FMul}},
         {"fdiv", {FDiv}},
-        {"exp2", {FExp2}},
+        {"fexp2", {FExp2}},
 
         // Memory operations.
         {"mem", {ILoad, IStore}},

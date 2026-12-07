@@ -1,8 +1,8 @@
-// Tests that neura.exp2 is mapped onto a tile that has an exp2 function unit,
+// Tests that neura.exp2 is mapped onto a tile that has an fexp2 function unit,
 // that it is bound to the tile for every time step of a multi-cycle latency,
 // and that the mapping fails when no tile has the unit.
 
-// The default architecture gives every tile an exp2 function unit.
+// The default architecture gives every tile an fexp2 function unit.
 // RUN: mlir-neura-opt %s \
 // RUN:   --assign-accelerator \
 // RUN:   --lower-arith-to-neura \
@@ -35,7 +35,7 @@
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" -o %t-latency.mlir
 // RUN: FileCheck %s --input-file=%t-latency.mlir --check-prefix=LATENCY
 
-// The tiles of architecture.yaml have no exp2 function unit.
+// The tiles of architecture.yaml have no fexp2 function unit.
 // RUN: not mlir-neura-opt %s \
 // RUN:   --assign-accelerator \
 // RUN:   --lower-arith-to-neura \

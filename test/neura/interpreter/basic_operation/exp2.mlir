@@ -39,6 +39,7 @@ func.func @test_exp2_overflow() -> f32 {
   return %res : f32
 }
 
+// 0x7FC00000 is the bit pattern of a quiet NaN in f32.
 func.func @test_exp2_nan() -> f32 {
   %a = arith.constant 0x7FC00000 : f32
   %res = "neura.exp2"(%a) : (f32) -> f32
