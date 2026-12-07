@@ -1,6 +1,8 @@
 get_property(dialect_libs GLOBAL PROPERTY MLIR_DIALECT_LIBS)
 
 add_subdirectory(ArithToNeura)
+add_subdirectory(MathToNeura)
+add_subdirectory(MathExpToExp2)
 add_subdirectory(AffineToNeura)
 add_subdirectory(LlvmToNeura)
 add_subdirectory(MemRefToNeura)
@@ -19,6 +21,8 @@ target_link_libraries(MLIRNeuraConversion INTERFACE
   MLIRTransforms
   MLIRNeura
   MLIRNeuraArithToNeuraPass
+  MLIRNeuraMathToNeuraPass
+  MLIRNeuraMathExpToExp2Pass
   MLIRNeuraAffineToNeuraPass
   MLIRNeuraLlvmToNeuraPass
   MLIRNeuraMemRefToNeuraPass

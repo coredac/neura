@@ -8,11 +8,38 @@ include "mlir/Pass/PassBase.td"
 //=========================================================//
 // Neura conversion passes.
 //=========================================================//
+def RewriteMathExpToExp2 : Pass<"rewrite-math-exp-to-exp2", "ModuleOp"> {
+  let summary = "Rewrite math.exp as math.exp2 of the operand times log2(e)";
+  let description = [{
+    Rewrites math.exp x as math.exp2 (x * log2(e)) in the functions and
+    neura.kernel operations assigned to the neura accelerator, so that the
+    fexp2 function unit serves both operations. It runs before
+    lower-arith-to-neura and lower-math-to-neura, which lower the
+    multiplication and the math.exp2.
+
+    The product x * log2(e) is rounded before it is used as the exponent, so
+    the result is less accurate than math.exp for large |x|. With an exactly
+    rounded exp2, the error in f32 is at most 1.3 ulp for |x| <= 1, 7.9 ulp for
+    |x| <= 10 and 64 ulp over the whole range that does not overflow.
+  }];
+  let constructor = "mlir::createRewriteMathExpToExp2Pass()";
+}
+
 def LowerArithToNeura : Pass<"lower-arith-to-neura", "FuncOp"> {
   let summary = "Lower arith to Neura dialect";
   let description =
       [{Lower arith dialect operations to Neura dialect operations.}];
   let constructor = "mlir::createLowerArithToNeuraPass()";
+}
+
+def LowerMathToNeura : Pass<"lower-math-to-neura", "ModuleOp"> {
+  let summary = "Lower math to Neura dialect";
+  let description = [{
+    Lowers math dialect operations to Neura dialect operations in the
+    functions and neura.kernel operations assigned to the neura accelerator.
+    math.exp2 is the only operation it lowers.
+  }];
+  let constructor = "mlir::createLowerMathToNeuraPass()";
 }
 
 def LowerLlvmToNeura : Pass<"lower-llvm-to-neura", "ModuleOp"> {
