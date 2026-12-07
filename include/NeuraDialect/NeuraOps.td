@@ -208,7 +208,7 @@ def Neura_FDivOp : Op<NeuraDialect, "fdiv"> {
 }
 
 // Defines a base-2 exponential operation.
-def Neura_Exp2Op : Op<NeuraDialect, "exp2"> {
+def Neura_FExp2Op : Op<NeuraDialect, "fexp2"> {
   let summary = "Base-2 exponential operation";
   let description = [{
     Computes 2 raised to the power of the floating-point operand, as math.exp2
@@ -216,9 +216,9 @@ def Neura_Exp2Op : Op<NeuraDialect, "exp2"> {
     may approximate it and may take more than one cycle.
 
     Example:
-      %y = "neura.exp2"(%x) : (f32) -> f32
+      %y = "neura.fexp2"(%x) : (f32) -> f32
   }];
-  let opName = "exp2";
+  let opName = "fexp2";
   let arguments = (ins AnyType:$operand);
   let results = (outs AnyType:$result);
   let traits = [SameOperandsAndResultElementType];

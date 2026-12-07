@@ -74,7 +74,7 @@ OperationKind getOperationKindFromMlirOp(Operation *op) {
     return FMul;
   if (isa<neura::FDivOp>(op))
     return FDiv;
-  if (isa<neura::Exp2Op>(op))
+  if (isa<neura::FExp2Op>(op))
     return FExp2;
 
   // Memory operations
