@@ -1855,6 +1855,48 @@ bool handleOrOp(
 }
 
 /**
+ * @brief Handles the execution of a Neura base-2 exponential operation
+ *        (neura.fexp2) by computing 2 raised to the power of the operand.
+ *
+ * This function processes Neura's base-2 exponential operations, which take a
+ * single floating-point operand. It computes 2 to the power of the operand
+ * in single precision and stores the result in the value map. The result's
+ * predicate is inherited from the operand's predicate.
+ *
+ * @param op                             The neura.fexp2 operation to handle
+ * @param value_to_predicated_data_map   Reference to the map where the result
+ *                                       will be stored, keyed by the
+ * operation's result value
+ * @return bool                          Always returns true since the
+ * operation executes successfully with valid input
+ */
+bool handleFExp2Op(
+    neura::FExp2Op op,
+    llvm::DenseMap<Value, PredicatedData> &value_to_predicated_data_map) {
+  auto input = value_to_predicated_data_map[op.getOperand()];
+
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  Executing neura.fexp2:\n";
+    llvm::outs() << "[neura-interpreter]  ├─ Operand\n";
+    llvm::outs() << "[neura-interpreter]  │  └─ Input       : value = "
+                 << input.value << ", [pred = " << input.predicate << "]\n";
+  }
+
+  PredicatedData result;
+  result.value = std::exp2(input.value);
+  result.predicate = input.predicate;
+  result.is_vector = false;
+
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  └─ Result         : value = "
+                 << result.value << ", [pred = " << result.predicate << "]\n";
+  }
+
+  value_to_predicated_data_map[op.getResult()] = result;
+  return true;
+}
+
+/**
  * @brief Handles the execution of a Neura logical NOT operation (neura.not)
  *        by computing the inverse of a boolean input.
  *
@@ -3686,6 +3728,8 @@ OperationHandleResult handleOperation(
     result.success = handleICmpOp(icmp_op, value_to_predicated_data_map);
   } else if (auto or_op = dyn_cast<neura::OrOp>(op)) {
     result.success = handleOrOp(or_op, value_to_predicated_data_map);
+  } else if (auto fexp2_op = dyn_cast<neura::FExp2Op>(op)) {
+    result.success = handleFExp2Op(fexp2_op, value_to_predicated_data_map);
   } else if (auto not_op = dyn_cast<neura::NotOp>(op)) {
     result.success = handleNotOp(not_op, value_to_predicated_data_map);
   } else if (auto sel_op = dyn_cast<neura::SelOp>(op)) {
