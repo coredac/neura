@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "NeuraDialect/NeuraDialect.h"
@@ -21,6 +23,9 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Format.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -86,6 +91,28 @@ bool PredicatedData::isUpdatedComparedTo(const PredicatedData &other) const {
   }
   return false;
 }
+
+// Row-major contents of one memref-typed kernel input. Every kernel
+// invocation allocates its own buffers, so stores are not visible to later
+// kernels.
+using MemoryBuffer = std::vector<int64_t>;
+
+// Defined after executeOperation, which it depends on.
+bool runKernel(neura::KernelOp kernel,
+               llvm::DenseMap<Value, PredicatedData> &outer_value_map);
+
+// State of the neura.kernel being executed, set by runKernel for the
+// duration of the kernel (like the verbose/dataflow mode flags below).
+// The kernel itself, so that runKernel can reject a nested kernel.
+static neura::KernelOp current_kernel = nullptr;
+
+// --memory-in: initial contents of kernel memref inputs, keyed by kernel input
+// index. Inputs without an entry start as zeros.
+static std::map<unsigned, std::vector<int64_t>> memory_in_values;
+static bool has_memory_in = false;
+// --memory-out: file that receives the final kernel memory as JSON.
+static std::string memory_out_path;
+static int executed_kernel_count = 0;
 
 /**
  * @brief Structure that holds operation handling results and control flow
@@ -3808,6 +3835,8 @@ OperationHandleResult handleOperation(
         handleGrantAlwaysOp(grant_always_op, value_to_predicated_data_map);
   } else if (auto yield_op = dyn_cast<neura::YieldOp>(op)) {
     result.success = handleYieldOp(yield_op);
+  } else if (auto kernel_op = dyn_cast<neura::KernelOp>(op)) {
+    result.success = runKernel(kernel_op, value_to_predicated_data_map);
   } else {
     llvm::errs() << "[neura-interpreter]  Unhandled op: ";
     op->print(llvm::errs());
@@ -3910,6 +3939,249 @@ bool executeOperation(
   }
 
   return true;
+}
+
+/**
+ * @brief Runs a block once as a dataflow graph. It uses the same schedule as
+ * one pass of the dataflow loop in run(), but the block ends when no
+ * operation is ready instead of at a return, because kernel bodies end in
+ * neura.yield.
+ *
+ * @param body         The block to execute
+ * @param value_map    Predicated-data map for the block's values
+ * @return bool        True if every operation executed successfully
+ */
+bool runDataflowRegion(Block &body,
+                       llvm::DenseMap<Value, PredicatedData> &value_map) {
+  std::vector<Operation *> op_seq;
+  for (Operation &op : body.getOperations()) {
+    op_seq.emplace_back(&op);
+  }
+
+  DependencyGraph dependency_graph;
+  dependency_graph.build(op_seq);
+
+  std::vector<Operation *> ready_to_execute_ops =
+      dependency_graph.getReadyToExecuteOperations();
+  while (!ready_to_execute_ops.empty()) {
+    std::vector<Operation *> next_ready_to_execute_ops;
+    for (Operation *op : ready_to_execute_ops) {
+      // Kernel bodies have no return, so this is never set.
+      bool should_terminate = false;
+      if (!executeOperation(op, value_map, should_terminate)) {
+        return false;
+      }
+
+      dependency_graph.updateAfterExecution(op);
+      for (Operation *dependent :
+           dependency_graph.getReadyToExecuteConsumerOperations(op)) {
+        if (dependency_graph.canExecute(dependent) &&
+            llvm::find(next_ready_to_execute_ops, dependent) ==
+                next_ready_to_execute_ops.end()) {
+          next_ready_to_execute_ops.push_back(dependent);
+        }
+      }
+    }
+    ready_to_execute_ops = std::move(next_ready_to_execute_ops);
+  }
+
+  if (dependency_graph.hasUnexecutedOperations()) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: some operations "
+                    "never became ready to execute\n";
+    return false;
+  }
+  return true;
+}
+
+/**
+ * @brief Allocates the row-major buffer for a memref-typed kernel input and
+ * fills it from the input's --memory-in entry, or with zeros if the input has
+ * no entry.
+ *
+ * @param memref_type   The kernel input's memref type
+ * @param input_index   The kernel input index, for diagnostics
+ * @param init_values   The input's --memory-in entry, or null
+ * @param buffer        Out param: the allocated buffer
+ * @return bool         False (with a diagnostic) if the memref type or the
+ * entry is not supported
+ */
+bool allocateMemoryBuffer(MemRefType memref_type, unsigned input_index,
+                          const std::vector<int64_t> *init_values,
+                          MemoryBuffer &buffer) {
+  // Same restriction as the compiler's configured memory operands.
+  if (!memref_type.hasStaticShape() || !memref_type.getLayout().isIdentity() ||
+      !memref_type.getElementType().isInteger(32)) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: memref inputs must "
+                    "be static identity-layout i32 memrefs\n";
+    return false;
+  }
+
+  buffer.assign(memref_type.getNumElements(), 0);
+  if (!init_values) {
+    return true;
+  }
+
+  if (init_values->size() != buffer.size()) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: --memory-in entry for "
+                    "input #"
+                 << input_index << " has " << init_values->size()
+                 << " elements, expected " << buffer.size() << "\n";
+    return false;
+  }
+  for (auto [index, value] : llvm::enumerate(*init_values)) {
+    if (value < INT32_MIN || value > INT32_MAX) {
+      llvm::errs() << "[neura-interpreter]  neura.kernel: --memory-in value "
+                   << value << " for input #" << input_index
+                   << " does not fit in i32\n";
+      return false;
+    }
+    buffer[index] = value;
+  }
+  return true;
+}
+
+/**
+ * @brief Prints the final contents of every memref-typed kernel input, in
+ * input order. A void kernel has no other output, and one line per buffer
+ * does not depend on the order in which parallel stores fire.
+ */
+void dumpKernelMemory(Block &body,
+                      const llvm::DenseMap<Value, MemoryBuffer> &memory_map) {
+  for (BlockArgument argument : body.getArguments()) {
+    auto it = memory_map.find(argument);
+    if (it == memory_map.end()) {
+      continue;
+    }
+    llvm::outs() << "[neura-interpreter]  Final memory[input #"
+                 << argument.getArgNumber() << "] = [";
+    llvm::interleaveComma(it->second, llvm::outs());
+    llvm::outs() << "]\n";
+  }
+}
+
+/**
+ * @brief Writes the final contents of every memref-typed kernel input to
+ * `path` as one line of JSON, in the --memory-in format.
+ */
+bool writeMemoryOutputs(StringRef path, Block &body,
+                        const llvm::DenseMap<Value, MemoryBuffer> &memory_map) {
+  llvm::json::Object object;
+  for (BlockArgument argument : body.getArguments()) {
+    auto it = memory_map.find(argument);
+    if (it != memory_map.end()) {
+      object[std::to_string(argument.getArgNumber())] =
+          llvm::json::Array(it->second);
+    }
+  }
+
+  std::error_code error;
+  llvm::raw_fd_ostream out(path, error);
+  if (error) {
+    llvm::errs() << "[neura-interpreter]  --memory-out: cannot write " << path
+                 << ": " << error.message() << "\n";
+    return false;
+  }
+  out << llvm::formatv("{0}", llvm::json::Value(std::move(object))) << "\n";
+  return true;
+}
+
+/**
+ * @brief Executes a neura.kernel: binds its block arguments (a new buffer
+ * for each memref input, the caller's value for each scalar input), runs
+ * the body once, and prints the final memory.
+ *
+ * @param kernel            The neura.kernel operation to execute
+ * @param outer_value_map   Predicated-data map of the enclosing function,
+ * used for scalar inputs
+ * @return bool             True on success; false otherwise
+ */
+bool runKernel(neura::KernelOp kernel,
+               llvm::DenseMap<Value, PredicatedData> &outer_value_map) {
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  Entering neura.kernel\n";
+  }
+
+  if (current_kernel) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: nested kernels are not "
+                    "supported\n";
+    return false;
+  }
+
+  if (kernel.getNumResults() != 0 || !kernel.getIterArgsInit().empty()) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: results and "
+                    "iter_args_init are not supported\n";
+    return false;
+  }
+
+  Block &body = kernel.getBody().front();
+  auto inputs = kernel.getInputs();
+  if (inputs.size() != body.getNumArguments()) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: inputs() count ("
+                 << inputs.size() << ") does not match block argument count ("
+                 << body.getNumArguments() << ")\n";
+    return false;
+  }
+
+  if ((has_memory_in || !memory_out_path.empty()) &&
+      ++executed_kernel_count > 1) {
+    llvm::errs() << "[neura-interpreter]  --memory-in and --memory-out "
+                    "support only one neura.kernel per run\n";
+    return false;
+  }
+  for (const auto &entry : memory_in_values) {
+    if (entry.first >= inputs.size() ||
+        !isa<MemRefType>(inputs[entry.first].getType())) {
+      llvm::errs() << "[neura-interpreter]  neura.kernel: --memory-in entry "
+                   << entry.first << " is not a memref input of the kernel\n";
+      return false;
+    }
+  }
+
+  llvm::DenseMap<Value, PredicatedData> kernel_value_map;
+  llvm::DenseMap<Value, MemoryBuffer> kernel_memory_map;
+
+  for (auto [input, argument] : llvm::zip(inputs, body.getArguments())) {
+    if (auto memref_type = dyn_cast<MemRefType>(input.getType())) {
+      auto entry = memory_in_values.find(argument.getArgNumber());
+      MemoryBuffer &buffer = kernel_memory_map[argument];
+      if (!allocateMemoryBuffer(
+              memref_type, argument.getArgNumber(),
+              entry == memory_in_values.end() ? nullptr : &entry->second,
+              buffer)) {
+        return false;
+      }
+      if (isVerboseMode()) {
+        llvm::outs() << "[neura-interpreter]  Bound input #"
+                     << argument.getArgNumber() << " to memref buffer ("
+                     << buffer.size() << " elements)\n";
+      }
+      continue;
+    }
+
+    // The interpreter does not bind function arguments, so a scalar function
+    // argument has no value.
+    auto it = outer_value_map.find(input);
+    if (it == outer_value_map.end()) {
+      llvm::errs() << "[neura-interpreter]  neura.kernel: scalar input #"
+                   << argument.getArgNumber() << " has no value\n";
+      return false;
+    }
+    kernel_value_map[argument] = it->second;
+  }
+
+  neura::KernelOp previous_kernel = current_kernel;
+  current_kernel = kernel;
+
+  bool ok = runDataflowRegion(body, kernel_value_map);
+  if (ok) {
+    dumpKernelMemory(body, kernel_memory_map);
+    if (!memory_out_path.empty()) {
+      ok = writeMemoryOutputs(memory_out_path, body, kernel_memory_map);
+    }
+  }
+
+  current_kernel = previous_kernel;
+  return ok;
 }
 
 /**
@@ -4140,6 +4412,54 @@ int run(func::FuncOp func,
   return EXIT_SUCCESS;
 }
 
+/**
+ * @brief Reads --memory-in: a JSON object that maps kernel input indices
+ * ("0", "1", ...) to the row-major integer contents of those memref inputs.
+ */
+bool loadMemoryInputs(StringRef path) {
+  auto file = llvm::MemoryBuffer::getFile(path);
+  if (!file) {
+    llvm::errs() << "[neura-interpreter]  --memory-in: cannot read " << path
+                 << ": " << file.getError().message() << "\n";
+    return false;
+  }
+  llvm::Expected<llvm::json::Value> parsed =
+      llvm::json::parse((*file)->getBuffer());
+  if (!parsed) {
+    llvm::errs() << "[neura-interpreter]  --memory-in: " << path << ": "
+                 << llvm::toString(parsed.takeError()) << "\n";
+    return false;
+  }
+
+  const llvm::json::Object *object = parsed->getAsObject();
+  if (!object) {
+    llvm::errs() << "[neura-interpreter]  --memory-in: expected an object "
+                    "that maps kernel input indices to arrays of integers\n";
+    return false;
+  }
+  for (const auto &[key, value] : *object) {
+    unsigned index = 0;
+    const llvm::json::Array *array = value.getAsArray();
+    if (StringRef(key).getAsInteger(10, index) || !array) {
+      llvm::errs() << "[neura-interpreter]  --memory-in: expected an object "
+                      "that maps kernel input indices to arrays of integers\n";
+      return false;
+    }
+    std::vector<int64_t> &elements = memory_in_values[index];
+    for (const llvm::json::Value &element : *array) {
+      std::optional<int64_t> integer = element.getAsInteger();
+      if (!integer) {
+        llvm::errs() << "[neura-interpreter]  --memory-in: entry \"" << key
+                     << "\" must contain only integers\n";
+        return false;
+      }
+      elements.push_back(*integer);
+    }
+  }
+  has_memory_in = true;
+  return true;
+}
+
 int main(int argc, char **argv) {
   // Parses command line arguments.
   for (int i = 0; i < argc; ++i) {
@@ -4147,12 +4467,19 @@ int main(int argc, char **argv) {
       setVerboseMode(true);
     } else if (std::string(argv[i]) == "--dataflow") {
       setDataflowMode(true);
+    } else if (StringRef(argv[i]).starts_with("--memory-in=")) {
+      if (!loadMemoryInputs(StringRef(argv[i]).drop_front(12))) {
+        return EXIT_FAILURE;
+      }
+    } else if (StringRef(argv[i]).starts_with("--memory-out=")) {
+      memory_out_path = StringRef(argv[i]).drop_front(13).str();
     }
   }
 
   if (argc < 2) {
     llvm::errs() << "[neura-interpreter]  Usage: neura-interpreter "
-                    "<input.mlir> [--verbose] [--dataflow]\n";
+                    "<input.mlir> [--verbose] [--dataflow] "
+                    "[--memory-in=<file.json>] [--memory-out=<file.json>]\n";
     return EXIT_FAILURE;
   }
 
