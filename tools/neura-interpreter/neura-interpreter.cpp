@@ -14,6 +14,7 @@
 #include "mlir/Dialect/DLTI/DLTI.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/IR/AffineMap.h"
 #include "mlir/IR/AsmState.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
@@ -107,7 +108,8 @@ bool runKernel(neura::KernelOp kernel,
 static llvm::DenseMap<Value, MemoryBuffer> *current_kernel_memory_map = nullptr;
 // The k-th firing of a configured load/store uses constants[k].
 static llvm::DenseMap<Operation *, int> current_op_firing_count;
-// The kernel itself, so that runKernel can reject a nested kernel.
+// The kernel itself: runKernel rejects a nested kernel, and handleMacOp
+// reads its kernel_metadata.template.stationary.
 static neura::KernelOp current_kernel = nullptr;
 
 // --memory-in: initial contents of kernel memref inputs, keyed by kernel input
@@ -3836,6 +3838,160 @@ bool handleStoreOp(
 }
 
 /**
+ * @brief Resolves neura.mac's stationary multiplicand the same way as
+ * GenerateCodePass's encodeConfiguredOperands: evaluates the enclosing
+ * kernel's kernel_metadata.template.stationary.map at the MAC's
+ * placement {x, y} and reads that element (row-major) of the stationary
+ * kernel input. The interpreter runs the unmapped kernel form, so the Tile
+ * coordinates come from placement instead of mapping_locs.
+ *
+ * @param op          The neura.mac operation being resolved
+ * @param out_value   Out param: the resolved element, on success
+ * @return bool       False (with a diagnostic) if the metadata, placement,
+ * or map does not resolve to an in-bounds element
+ */
+bool resolveStationaryValue(neura::MacOp op, int64_t &out_value) {
+  if (!current_kernel) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: not inside a kernel\n";
+    return false;
+  }
+
+  auto metadata =
+      current_kernel->getAttrOfType<DictionaryAttr>("kernel_metadata");
+  auto template_metadata =
+      metadata ? metadata.getAs<DictionaryAttr>("template") : DictionaryAttr{};
+  auto stationary = template_metadata
+                        ? template_metadata.getAs<DictionaryAttr>("stationary")
+                        : DictionaryAttr{};
+  auto kernel_input_attr = stationary
+                               ? stationary.getAs<IntegerAttr>("kernel_input")
+                               : IntegerAttr{};
+  auto map_attr =
+      stationary ? stationary.getAs<AffineMapAttr>("map") : AffineMapAttr{};
+  if (!kernel_input_attr || !map_attr) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: kernel is missing "
+                    "kernel_metadata.template.stationary\n";
+    return false;
+  }
+
+  auto placement = op->getAttrOfType<DictionaryAttr>("placement");
+  auto x_attr = placement ? placement.getAs<IntegerAttr>("x") : IntegerAttr{};
+  auto y_attr = placement ? placement.getAs<IntegerAttr>("y") : IntegerAttr{};
+  if (!x_attr || !y_attr) {
+    llvm::errs()
+        << "[neura-interpreter]  neura.mac: missing placement = {x, y}\n";
+    return false;
+  }
+
+  int64_t kernel_input_index = kernel_input_attr.getInt();
+  auto inputs = current_kernel.getInputs();
+  if (kernel_input_index < 0 ||
+      static_cast<size_t>(kernel_input_index) >= inputs.size()) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: stationary kernel_input "
+                    "index out of range\n";
+    return false;
+  }
+
+  auto memref_type = dyn_cast<MemRefType>(inputs[kernel_input_index].getType());
+  if (!memref_type) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: stationary kernel_input "
+                    "is not a memref\n";
+    return false;
+  }
+
+  Value stationary_block_arg =
+      current_kernel.getBody().front().getArgument(kernel_input_index);
+  if (!current_kernel_memory_map ||
+      !current_kernel_memory_map->count(stationary_block_arg)) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: stationary memref has no "
+                    "bound buffer\n";
+    return false;
+  }
+  MemoryBuffer &buffer = (*current_kernel_memory_map)[stationary_block_arg];
+
+  AffineMap map = map_attr.getValue();
+  if (map.getNumDims() != 2 || map.getNumSymbols() != 0) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: stationary map must have "
+                    "two dimensions (x, y) and no symbols\n";
+    return false;
+  }
+
+  Type index_type = IndexType::get(op->getContext());
+  SmallVector<Attribute> indices;
+  if (failed(map.constantFold({IntegerAttr::get(index_type, x_attr.getInt()),
+                               IntegerAttr::get(index_type, y_attr.getInt())},
+                              indices)) ||
+      indices.size() != static_cast<size_t>(memref_type.getRank())) {
+    llvm::errs() << "[neura-interpreter]  neura.mac: stationary map failed to "
+                    "resolve placement ("
+                 << x_attr.getInt() << ", " << y_attr.getInt() << ")\n";
+    return false;
+  }
+
+  int64_t offset = 0;
+  for (auto [attribute, size] : llvm::zip(indices, memref_type.getShape())) {
+    auto index = dyn_cast<IntegerAttr>(attribute);
+    if (!index || index.getInt() < 0 || index.getInt() >= size) {
+      llvm::errs() << "[neura-interpreter]  neura.mac: stationary element is "
+                      "outside its memref\n";
+      return false;
+    }
+    offset = offset * size + index.getInt();
+  }
+
+  out_value = buffer[offset];
+  return true;
+}
+
+/**
+ * @brief Handles neura.mac: result = input0 * stationary + input1 and
+ * forwarded = input0. An absent input1 counts as 0.
+ *
+ * @param op                             The neura.mac operation to handle
+ * @param value_to_predicated_data_map   Reference to the map holding the
+ * operands and receiving both results
+ * @return bool                          True on success; false otherwise
+ */
+bool handleMacOp(
+    neura::MacOp op,
+    llvm::DenseMap<Value, PredicatedData> &value_to_predicated_data_map) {
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  Executing neura.mac:\n";
+  }
+
+  PredicatedData input0 = value_to_predicated_data_map[op.getInput0()];
+  float input1_value = 0.0f;
+  bool input1_predicate = true;
+  if (Value input1 = op.getInput1()) {
+    input1_value = value_to_predicated_data_map[input1].value;
+    input1_predicate = value_to_predicated_data_map[input1].predicate;
+  }
+
+  int64_t stationary_value = 0;
+  if (!resolveStationaryValue(op, stationary_value)) {
+    return false;
+  }
+
+  PredicatedData result;
+  result.value =
+      input0.value * static_cast<float>(stationary_value) + input1_value;
+  result.predicate = input0.predicate && input1_predicate;
+  result.is_vector = false;
+
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  ├─ input0 = " << input0.value
+                 << ", stationary = " << stationary_value
+                 << ", input1 = " << input1_value << "\n";
+    llvm::outs() << "[neura-interpreter]  └─ result = " << result.value
+                 << ", forwarded = " << input0.value << "\n";
+  }
+
+  value_to_predicated_data_map[op.getResult()] = result;
+  value_to_predicated_data_map[op.getForwarded()] = input0;
+  return true;
+}
+
+/**
  * @brief Generic operation handling function that unifies type checking for
  * both execution modes
  *
@@ -3981,6 +4137,8 @@ OperationHandleResult handleOperation(
     result.success = handleLoadOp(load_op, value_to_predicated_data_map);
   } else if (auto store_op = dyn_cast<neura::StoreOp>(op)) {
     result.success = handleStoreOp(store_op, value_to_predicated_data_map);
+  } else if (auto mac_op = dyn_cast<neura::MacOp>(op)) {
+    result.success = handleMacOp(mac_op, value_to_predicated_data_map);
   } else if (auto kernel_op = dyn_cast<neura::KernelOp>(op)) {
     result.success = runKernel(kernel_op, value_to_predicated_data_map);
   } else {
