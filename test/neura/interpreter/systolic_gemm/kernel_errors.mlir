@@ -2,7 +2,9 @@
 // RUN: not neura-interpreter %t/scalar_input.mlir --dataflow 2>&1 | FileCheck %t/scalar_input.mlir
 // RUN: not neura-interpreter %t/kernel_result.mlir --dataflow 2>&1 | FileCheck %t/kernel_result.mlir
 // RUN: not neura-interpreter %t/memref_type.mlir --dataflow 2>&1 | FileCheck %t/memref_type.mlir
+// RUN: not neura-interpreter %t/trip_count.mlir --dataflow 2>&1 | FileCheck %t/trip_count.mlir
 // RUN: not neura-interpreter %t/nested_kernel.mlir --dataflow 2>&1 | FileCheck %t/nested_kernel.mlir
+// RUN: not neura-interpreter %t/folded_store.mlir --dataflow 2>&1 | FileCheck %t/folded_store.mlir
 // RUN: not neura-interpreter %t/one_input.mlir --memory-in=%t/size.json 2>&1 | FileCheck %s --check-prefix=SIZE
 // RUN: not neura-interpreter %t/one_input.mlir --memory-in=%t/index.json 2>&1 | FileCheck %s --check-prefix=INDEX
 // RUN: not neura-interpreter %t/one_input.mlir --memory-in=%t/not_integer.json 2>&1 | FileCheck %s --check-prefix=NOT-INTEGER
@@ -56,6 +58,18 @@ func.func @memref_type(%a: memref<2xf32>) {
 }
 // CHECK: neura.kernel: memref inputs must be static identity-layout i32 memrefs
 
+//--- trip_count.mlir
+func.func @trip_count(%a: memref<3xi32>) {
+  neura.kernel inputs(%a : memref<3xi32>) {
+  ^bb0(%arg: memref<3xi32>):
+    %v = "neura.load"(%arg) {constants = array<i64: 0, 1>} : (memref<3xi32>) -> i32
+    "neura.store"(%v, %arg) {constants = array<i64: 0, 1, 2>} : (i32, memref<3xi32>) -> ()
+    neura.yield
+  }
+  return
+}
+// CHECK: neura.kernel: load/store constants arrays disagree on trip count
+
 //--- nested_kernel.mlir
 func.func @nested_kernel(%a: memref<1xi32>) {
   neura.kernel inputs(%a : memref<1xi32>) {
@@ -69,6 +83,17 @@ func.func @nested_kernel(%a: memref<1xi32>) {
   return
 }
 // CHECK: neura.kernel: nested kernels are not supported
+
+//--- folded_store.mlir
+func.func @folded_store(%a: memref<1xi32>) {
+  neura.kernel inputs(%a : memref<1xi32>) {
+  ^bb0(%arg: memref<1xi32>):
+    "neura.store"(%arg) {lhs_value = 5 : i32, constants = array<i64: 0>} : (memref<1xi32>) -> ()
+    neura.yield
+  }
+  return
+}
+// CHECK: neura.store: the folded-value (lhs_value) form is not supported
 
 //--- one_input.mlir
 func.func @one_input(%a: memref<3xi32>) {

@@ -103,6 +103,10 @@ bool runKernel(neura::KernelOp kernel,
 
 // State of the neura.kernel being executed, set by runKernel for the
 // duration of the kernel (like the verbose/dataflow mode flags below).
+// Buffers are keyed by the kernel's block arguments.
+static llvm::DenseMap<Value, MemoryBuffer> *current_kernel_memory_map = nullptr;
+// The k-th firing of a configured load/store uses constants[k].
+static llvm::DenseMap<Operation *, int> current_op_firing_count;
 // The kernel itself, so that runKernel can reject a nested kernel.
 static neura::KernelOp current_kernel = nullptr;
 
@@ -3691,7 +3695,145 @@ bool handleYieldOp(neura::YieldOp op) {
   return true;
 }
 
+/**
+ * @brief Resolves the element that a configured (memref base + constants)
+ * neura.load/neura.store accesses on its current firing, and advances the
+ * op's firing count. The k-th firing accesses element constants[k] of the
+ * kernel input buffer bound to `address`. The dynamic-address and
+ * absolute-address forms are not implemented and are rejected.
+ *
+ * @param op        The neura.load or neura.store being executed
+ * @param address   The op's address operand (null if absent)
+ * @param op_name   Op name for diagnostics
+ * @param offset    Out param: the accessed element offset
+ * @param firing    Out param: the zero-based index of this firing
+ * @return int64_t* The accessed element, or nullptr (with a diagnostic) on
+ * failure
+ */
+int64_t *resolveConfiguredElement(Operation *op, Value address,
+                                  StringRef op_name, int64_t &offset,
+                                  int &firing) {
+  auto constants = op->getAttrOfType<DenseI64ArrayAttr>("constants");
+  if (!address || !constants) {
+    llvm::errs() << "[neura-interpreter]  " << op_name
+                 << ": only the memref + constants form is implemented\n";
+    return nullptr;
+  }
 
+  if (!current_kernel_memory_map ||
+      !current_kernel_memory_map->count(address)) {
+    llvm::errs() << "[neura-interpreter]  " << op_name
+                 << ": address operand is not a bound kernel memref input\n";
+    return nullptr;
+  }
+
+  int &firing_count = current_op_firing_count[op];
+  if (firing_count >= static_cast<int>(constants.size())) {
+    llvm::errs() << "[neura-interpreter]  " << op_name
+                 << ": fired more times than its constants array has "
+                    "entries\n";
+    return nullptr;
+  }
+
+  firing = firing_count++;
+  offset = constants[firing];
+  MemoryBuffer &buffer = (*current_kernel_memory_map)[address];
+  if (offset < 0 || static_cast<size_t>(offset) >= buffer.size()) {
+    llvm::errs() << "[neura-interpreter]  " << op_name << ": offset " << offset
+                 << " is out of bounds for a " << buffer.size()
+                 << "-element buffer\n";
+    return nullptr;
+  }
+  return &buffer[offset];
+}
+
+/**
+ * @brief Handles the configured form of neura.load (memref base +
+ * constants), which reads one kernel input element per firing.
+ *
+ * @param op                             The neura.load operation to handle
+ * @param value_to_predicated_data_map   Reference to the map where the
+ * loaded value will be stored
+ * @return bool                          True on success; false otherwise
+ */
+bool handleLoadOp(
+    neura::LoadOp op,
+    llvm::DenseMap<Value, PredicatedData> &value_to_predicated_data_map) {
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  Executing neura.load:\n";
+  }
+
+  int64_t offset = 0;
+  int firing = 0;
+  int64_t *element =
+      resolveConfiguredElement(op, op.getAddr(), "neura.load", offset, firing);
+  if (!element) {
+    return false;
+  }
+
+  PredicatedData result;
+  result.value = static_cast<float>(*element);
+  result.predicate = true;
+  result.is_vector = false;
+
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  └─ Loaded element " << offset
+                 << " (firing #" << firing << ") = " << result.value << "\n";
+  }
+
+  value_to_predicated_data_map[op.getResult()] = result;
+  return true;
+}
+
+/**
+ * @brief Handles the configured form of neura.store (memref base +
+ * constants), which writes one kernel input element per firing.
+ *
+ * @param op                             The neura.store operation to handle
+ * @param value_to_predicated_data_map   Reference to the map holding the
+ * value to store
+ * @return bool                          True on success; false otherwise
+ */
+bool handleStoreOp(
+    neura::StoreOp op,
+    llvm::DenseMap<Value, PredicatedData> &value_to_predicated_data_map) {
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  Executing neura.store:\n";
+  }
+
+  int64_t offset = 0;
+  int firing = 0;
+  // In this form the only operand is the address, so getValue() is wrong.
+  if (op->hasAttr("lhs_value")) {
+    llvm::errs() << "[neura-interpreter]  neura.store: the folded-value "
+                    "(lhs_value) form is not supported\n";
+    return false;
+  }
+  int64_t *element =
+      resolveConfiguredElement(op, op.getAddr(), "neura.store", offset, firing);
+  if (!element) {
+    return false;
+  }
+
+  // Like VectorCGRA's STR_CONST, a store whose value is invalid does not
+  // write memory, but it still uses up its constants[k] slot.
+  const PredicatedData &value = value_to_predicated_data_map[op.getValue()];
+  if (!value.predicate) {
+    if (isVerboseMode()) {
+      llvm::outs() << "[neura-interpreter]  └─ Skipped element " << offset
+                   << " (firing #" << firing << "): predicate is false\n";
+    }
+    return true;
+  }
+
+  *element = static_cast<int64_t>(value.value);
+
+  if (isVerboseMode()) {
+    llvm::outs() << "[neura-interpreter]  └─ Stored element " << offset
+                 << " (firing #" << firing << ") = " << *element << "\n";
+  }
+  return true;
+}
 
 /**
  * @brief Generic operation handling function that unifies type checking for
@@ -3835,6 +3977,10 @@ OperationHandleResult handleOperation(
         handleGrantAlwaysOp(grant_always_op, value_to_predicated_data_map);
   } else if (auto yield_op = dyn_cast<neura::YieldOp>(op)) {
     result.success = handleYieldOp(yield_op);
+  } else if (auto load_op = dyn_cast<neura::LoadOp>(op)) {
+    result.success = handleLoadOp(load_op, value_to_predicated_data_map);
+  } else if (auto store_op = dyn_cast<neura::StoreOp>(op)) {
+    result.success = handleStoreOp(store_op, value_to_predicated_data_map);
   } else if (auto kernel_op = dyn_cast<neura::KernelOp>(op)) {
     result.success = runKernel(kernel_op, value_to_predicated_data_map);
   } else {
@@ -3942,54 +4088,106 @@ bool executeOperation(
 }
 
 /**
- * @brief Runs a block once as a dataflow graph. It uses the same schedule as
- * one pass of the dataflow loop in run(), but the block ends when no
- * operation is ready instead of at a return, because kernel bodies end in
- * neura.yield.
+ * @brief Collects the values that keep their state across dataflow passes:
+ * neura.reserve results, and neura.constant/neura.grant_once results.
+ */
+void collectPersistentValues(const std::vector<Operation *> &op_seq,
+                             llvm::DenseSet<Value> &reserve_values,
+                             llvm::DenseSet<Value> &constant_values) {
+  for (Operation *op : op_seq) {
+    if (auto reserve_op = dyn_cast<neura::ReserveOp>(op)) {
+      reserve_values.insert(reserve_op.getResult());
+    } else if (isa<neura::ConstantOp, neura::GrantOnceOp>(op)) {
+      constant_values.insert(op->getResult(0));
+    }
+  }
+}
+
+/**
+ * @brief Prepares values for the next dataflow pass: every value except the
+ * reserve and constant values becomes not updated, with a false predicate.
+ */
+void resetValuesForNextPass(llvm::DenseMap<Value, PredicatedData> &value_map,
+                            const llvm::DenseSet<Value> &reserve_values,
+                            const llvm::DenseSet<Value> &constant_values) {
+  for (auto &entry : value_map) {
+    if (reserve_values.count(entry.first) ||
+        constant_values.count(entry.first)) {
+      continue;
+    }
+    entry.second.is_updated = false;
+    entry.second.predicate = false;
+  }
+}
+
+/**
+ * @brief Runs a block as a dataflow graph for a fixed number of passes. Each
+ * pass uses the same schedule as the dataflow loop in run(), but the block
+ * ends after `trip_count` passes instead of at a return, because kernel
+ * bodies end in neura.yield.
  *
  * @param body         The block to execute
  * @param value_map    Predicated-data map for the block's values
+ * @param trip_count   Number of passes (>= 1)
  * @return bool        True if every operation executed successfully
  */
 bool runDataflowRegion(Block &body,
-                       llvm::DenseMap<Value, PredicatedData> &value_map) {
+                       llvm::DenseMap<Value, PredicatedData> &value_map,
+                       int trip_count) {
   std::vector<Operation *> op_seq;
   for (Operation &op : body.getOperations()) {
     op_seq.emplace_back(&op);
   }
 
+  llvm::DenseSet<Value> reserve_values;
+  llvm::DenseSet<Value> constant_values;
+  collectPersistentValues(op_seq, reserve_values, constant_values);
+  // The block's arguments are bound once, before the first pass, so they
+  // must stay valid on every pass.
+  for (BlockArgument argument : body.getArguments()) {
+    constant_values.insert(argument);
+  }
+
   DependencyGraph dependency_graph;
   dependency_graph.build(op_seq);
 
-  std::vector<Operation *> ready_to_execute_ops =
-      dependency_graph.getReadyToExecuteOperations();
-  while (!ready_to_execute_ops.empty()) {
-    std::vector<Operation *> next_ready_to_execute_ops;
-    for (Operation *op : ready_to_execute_ops) {
-      // Kernel bodies have no return, so this is never set.
-      bool should_terminate = false;
-      if (!executeOperation(op, value_map, should_terminate)) {
-        return false;
-      }
+  for (int pass = 0; pass < trip_count; ++pass) {
+    if (pass > 0) {
+      resetValuesForNextPass(value_map, reserve_values, constant_values);
+      dependency_graph.resetForNextIteration();
+    }
 
-      dependency_graph.updateAfterExecution(op);
-      for (Operation *dependent :
-           dependency_graph.getReadyToExecuteConsumerOperations(op)) {
-        if (dependency_graph.canExecute(dependent) &&
-            llvm::find(next_ready_to_execute_ops, dependent) ==
-                next_ready_to_execute_ops.end()) {
-          next_ready_to_execute_ops.push_back(dependent);
+    std::vector<Operation *> ready_to_execute_ops =
+        dependency_graph.getReadyToExecuteOperations();
+    while (!ready_to_execute_ops.empty()) {
+      std::vector<Operation *> next_ready_to_execute_ops;
+      for (Operation *op : ready_to_execute_ops) {
+        // Kernel bodies have no return, so this is never set.
+        bool should_terminate = false;
+        if (!executeOperation(op, value_map, should_terminate)) {
+          return false;
+        }
+
+        dependency_graph.updateAfterExecution(op);
+        for (Operation *dependent :
+             dependency_graph.getReadyToExecuteConsumerOperations(op)) {
+          if (dependency_graph.canExecute(dependent) &&
+              llvm::find(next_ready_to_execute_ops, dependent) ==
+                  next_ready_to_execute_ops.end()) {
+            next_ready_to_execute_ops.push_back(dependent);
+          }
         }
       }
+      ready_to_execute_ops = std::move(next_ready_to_execute_ops);
     }
-    ready_to_execute_ops = std::move(next_ready_to_execute_ops);
+
+    if (dependency_graph.hasUnexecutedOperations()) {
+      llvm::errs() << "[neura-interpreter]  neura.kernel: some operations "
+                      "never became ready to execute\n";
+      return false;
+    }
   }
 
-  if (dependency_graph.hasUnexecutedOperations()) {
-    llvm::errs() << "[neura-interpreter]  neura.kernel: some operations "
-                    "never became ready to execute\n";
-    return false;
-  }
   return true;
 }
 
@@ -4041,6 +4239,37 @@ bool allocateMemoryBuffer(MemRefType memref_type, unsigned input_index,
 }
 
 /**
+ * @brief Derives a kernel's trip count: the length of the constants array of
+ * its configured neura.load/neura.store operations, because the k-th firing
+ * of such an operation uses constants[k].
+ *
+ * @param body          The kernel's block
+ * @param trip_count    Out param: the trip count, or -1 if the body has no
+ * configured load/store
+ * @return bool         False if the constants arrays differ in length
+ */
+bool deriveTripCount(Block &body, int &trip_count) {
+  trip_count = -1;
+  bool consistent = true;
+  body.walk([&](Operation *op) {
+    if (!isa<neura::LoadOp, neura::StoreOp>(op)) {
+      return;
+    }
+    auto constants = op->getAttrOfType<DenseI64ArrayAttr>("constants");
+    if (!constants) {
+      return;
+    }
+    int count = static_cast<int>(constants.size());
+    if (trip_count == -1) {
+      trip_count = count;
+    } else if (trip_count != count) {
+      consistent = false;
+    }
+  });
+  return consistent;
+}
+
+/**
  * @brief Prints the final contents of every memref-typed kernel input, in
  * input order. A void kernel has no other output, and one line per buffer
  * does not depend on the order in which parallel stores fire.
@@ -4088,7 +4317,7 @@ bool writeMemoryOutputs(StringRef path, Block &body,
 /**
  * @brief Executes a neura.kernel: binds its block arguments (a new buffer
  * for each memref input, the caller's value for each scalar input), runs
- * the body once, and prints the final memory.
+ * the body for the derived trip count, and prints the final memory.
  *
  * @param kernel            The neura.kernel operation to execute
  * @param outer_value_map   Predicated-data map of the enclosing function,
@@ -4169,10 +4398,38 @@ bool runKernel(neura::KernelOp kernel,
     kernel_value_map[argument] = it->second;
   }
 
-  neura::KernelOp previous_kernel = current_kernel;
-  current_kernel = kernel;
+  int trip_count = -1;
+  if (!deriveTripCount(body, trip_count)) {
+    llvm::errs() << "[neura-interpreter]  neura.kernel: load/store constants "
+                    "arrays disagree on trip count\n";
+    return false;
+  }
+  if (isVerboseMode()) {
+    if (trip_count == -1) {
+      llvm::outs() << "[neura-interpreter]  No load/store found in kernel "
+                      "body; trip count = 1\n";
+    } else {
+      llvm::outs() << "[neura-interpreter]  Derived trip count = " << trip_count
+                   << " from load/store constants\n";
+    }
+  }
+  if (trip_count == -1) {
+    trip_count = 1;
+  }
 
-  bool ok = runDataflowRegion(body, kernel_value_map);
+  llvm::DenseMap<Value, MemoryBuffer> *previous_memory_map =
+      current_kernel_memory_map;
+  neura::KernelOp previous_kernel = current_kernel;
+  current_kernel_memory_map = &kernel_memory_map;
+  current_kernel = kernel;
+  current_op_firing_count.clear();
+
+  // A kernel body is a dataflow graph, so its ops use dataflow semantics even
+  // when the enclosing function runs in control-flow mode.
+  bool was_dataflow_mode = isDataflowMode();
+  setDataflowMode(true);
+  bool ok = runDataflowRegion(body, kernel_value_map, trip_count);
+  setDataflowMode(was_dataflow_mode);
   if (ok) {
     dumpKernelMemory(body, kernel_memory_map);
     if (!memory_out_path.empty()) {
@@ -4180,6 +4437,7 @@ bool runKernel(neura::KernelOp kernel,
     }
   }
 
+  current_kernel_memory_map = previous_memory_map;
   current_kernel = previous_kernel;
   return ok;
 }
@@ -4213,17 +4471,9 @@ int run(func::FuncOp func,
       }
     }
 
-    // Identifies reserve and constant operations.
     llvm::DenseSet<Value> reserve_values;
     llvm::DenseSet<Value> constant_values;
-
-    for (Operation *op : op_seq) {
-      if (auto reserve_op = dyn_cast<neura::ReserveOp>(op)) {
-        reserve_values.insert(reserve_op.getResult());
-      } else if (isa<neura::ConstantOp>(op) || isa<neura::GrantOnceOp>(op)) {
-        constant_values.insert(op->getResult(0));
-      }
-    }
+    collectPersistentValues(op_seq, reserve_values, constant_values);
 
     // Tracks operation dependencies with dependency graph.
     DependencyGraph dependency_graph;
@@ -4333,31 +4583,8 @@ int run(func::FuncOp func,
                           "----------------------------------------\n";
         }
 
-        // Saves the states of reserve values to restore after reset.
-        llvm::DenseMap<Value, PredicatedData> reserve_states;
-        for (Value val : reserve_values) {
-          if (value_to_predicated_data_map.count(val)) {
-            reserve_states[val] = value_to_predicated_data_map[val];
-          }
-        }
-
-        // Resets all non-constant, non-reserve values to not updated and
-        // predicate false.
-        for (auto &entry : value_to_predicated_data_map) {
-          Value val = entry.first;
-
-          if (constant_values.count(val) || reserve_values.count(val)) {
-            continue;
-          }
-
-          entry.second.is_updated = false;
-          entry.second.predicate = false;
-        }
-
-        for (auto &entry : reserve_states) {
-          value_to_predicated_data_map[entry.first] = entry.second;
-        }
-
+        resetValuesForNextPass(value_to_predicated_data_map, reserve_values,
+                               constant_values);
         dependency_graph.resetForNextIteration();
 
         ready_to_execute_ops = dependency_graph.getReadyToExecuteOperations();

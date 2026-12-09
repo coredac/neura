@@ -4,12 +4,14 @@
 // RUN: neura-interpreter %t/kernel.mlir --dataflow --memory-in=%t/memory.json \
 // RUN:   | FileCheck %s --check-prefix=QUIET
 
-// neura.kernel entry: input #0 gets its contents from --memory-in, input #1
-// has no entry and gets zeros, and the body runs once.
+// neura.kernel entry without load/store/mac: input #0 gets its contents from
+// --memory-in, input #1 has no entry and gets zeros, and a body without
+// load/store runs once.
 
 // CHECK:      Entering neura.kernel
 // CHECK-NEXT: Bound input #0 to memref buffer (4 elements)
 // CHECK-NEXT: Bound input #1 to memref buffer (3 elements)
+// CHECK-NEXT: No load/store found in kernel body; trip count = 1
 // CHECK:      Final memory[input #0] = [1, 2, 3, 4]
 // CHECK-NEXT: Final memory[input #1] = [0, 0, 0]
 

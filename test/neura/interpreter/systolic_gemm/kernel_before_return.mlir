@@ -22,25 +22,25 @@
 // The return waits for the kernel, but not for ops that do not write
 // memory: the add chain past the return's level does not run.
 // LATE:      Entering neura.kernel
-// LATE:      Final memory[input #0] = [10]
+// LATE:      Final memory[input #0] = [14]
 // LATE:      → Output: (void)
 // LATE:      Execution terminated due to valid return
-// LATE-OUT:  {"0":[10]}
+// LATE-OUT:  {"0":[14]}
 
 // A value return waits too, although its value is ready at level 1.
-// VALUE:      Final memory[input #0] = [10]
+// VALUE:      Final memory[input #0] = [14]
 // VALUE:      → Output: 1.000000
 // VALUE:      Execution terminated due to valid return
 
 // neura.return behaves like func.return.
-// NEURA:      Final memory[input #0] = [10]
+// NEURA:      Final memory[input #0] = [14]
 // NEURA:      → Output: (void)
 // NEURA:      Execution terminated due to valid return
 
 // The return waits for every kernel, not only the first one. --memory-in
 // allows one kernel per run, so both kernels start from zeros.
-// TWO:      Final memory[input #0] = [0]
-// TWO:      Final memory[input #0] = [0]
+// TWO:      Final memory[input #0] = [2]
+// TWO:      Final memory[input #0] = [16]
 // TWO:      → Output: (void)
 // TWO:      Execution terminated due to valid return
 
@@ -51,6 +51,9 @@ func.func @late_kernel(%a: memref<1xi32>) {
   %k2 = "neura.add"(%k1, %k1) : (i32, i32) -> i32
   neura.kernel inputs(%a, %k2 : memref<1xi32>, i32) {
   ^bb0(%arg: memref<1xi32>, %kk: i32):
+    %v = "neura.load"(%arg) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %s = "neura.add"(%v, %kk) : (i32, i32) -> i32
+    "neura.store"(%s, %arg) {constants = array<i64: 0>} : (i32, memref<1xi32>) -> ()
     neura.yield
   }
   %d = "neura.constant"() <{value = 3 : i32}> : () -> i32
@@ -69,6 +72,9 @@ func.func @value_return(%a: memref<1xi32>) -> i32 {
   %k2 = "neura.add"(%k1, %k1) : (i32, i32) -> i32
   neura.kernel inputs(%a, %k2 : memref<1xi32>, i32) {
   ^bb0(%arg: memref<1xi32>, %kk: i32):
+    %v = "neura.load"(%arg) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %s = "neura.add"(%v, %kk) : (i32, i32) -> i32
+    "neura.store"(%s, %arg) {constants = array<i64: 0>} : (i32, memref<1xi32>) -> ()
     neura.yield
   }
   return %c : i32
@@ -81,6 +87,9 @@ func.func @neura_return(%a: memref<1xi32>) {
   %k2 = "neura.add"(%k1, %k1) : (i32, i32) -> i32
   neura.kernel inputs(%a, %k2 : memref<1xi32>, i32) {
   ^bb0(%arg: memref<1xi32>, %kk: i32):
+    %v = "neura.load"(%arg) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %s = "neura.add"(%v, %kk) : (i32, i32) -> i32
+    "neura.store"(%s, %arg) {constants = array<i64: 0>} : (i32, memref<1xi32>) -> ()
     neura.yield
   }
   "neura.return"() : () -> ()
@@ -95,10 +104,16 @@ func.func @two_kernels(%a: memref<1xi32>) {
   %k4 = "neura.add"(%k3, %k3) : (i32, i32) -> i32
   neura.kernel inputs(%a, %k1 : memref<1xi32>, i32) {
   ^bb0(%arg: memref<1xi32>, %kk: i32):
+    %v = "neura.load"(%arg) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %s = "neura.add"(%v, %kk) : (i32, i32) -> i32
+    "neura.store"(%s, %arg) {constants = array<i64: 0>} : (i32, memref<1xi32>) -> ()
     neura.yield
   }
   neura.kernel inputs(%a, %k4 : memref<1xi32>, i32) {
   ^bb0(%arg: memref<1xi32>, %kk: i32):
+    %v = "neura.load"(%arg) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %s = "neura.add"(%v, %kk) : (i32, i32) -> i32
+    "neura.store"(%s, %arg) {constants = array<i64: 0>} : (i32, memref<1xi32>) -> ()
     neura.yield
   }
   return
