@@ -103,6 +103,19 @@ struct OperationHandleResult {
 };
 
 /**
+ * @brief Checks if an operation may write memory, so that its effect is
+ * still visible after execution ends. A neura.kernel writes memory through
+ * the stores in its body.
+ *
+ * @param op The operation to check
+ * @return true if the operation may write memory; false otherwise
+ */
+static bool mayWriteMemory(Operation *op) {
+  return isa<neura::StoreOp, neura::StoreIndexedOp, neura::MemsetOp,
+             neura::KernelOp>(op);
+}
+
+/**
  * @brief Structure that represents the dependency graph of operations.
  */
 struct DependencyGraph {
@@ -113,12 +126,17 @@ struct DependencyGraph {
   llvm::DenseSet<Operation *> executed_ops;
   // Stores the initial dependency counts for resetting purposes.
   llvm::DenseMap<Operation *, int> initial_dependency_counts;
+  // Maps each operation that may write memory to the returns that wait for
+  // it. These dependencies are not SSA uses.
+  llvm::DenseMap<Operation *, llvm::SmallVector<Operation *, 1>>
+      waiting_returns;
 
   /**
    * @brief Builds a dependency graph for operations, calculating the initial
    * count of producer operations that each consumer operation depends on.
    * This count represents how many preceding producer operations within the
-   * same sequence the current consumer operation relies on.
+   * same sequence the current consumer operation relies on. A return also
+   * depends on every operation in the sequence that may write memory.
    *
    * @param op_sequence The sequence of operations for which to build the
    * dependency graph.
@@ -177,6 +195,13 @@ struct DependencyGraph {
 };
 
 void DependencyGraph::build(const std::vector<Operation *> &op_sequence) {
+  llvm::SmallVector<Operation *> memory_writers;
+  for (Operation *op : op_sequence) {
+    if (mayWriteMemory(op)) {
+      memory_writers.push_back(op);
+    }
+  }
+
   for (Operation *consumer_op : op_sequence) {
     int required_producers = 0;
     // Counts how many producer operations this consumer depends on.
@@ -187,6 +212,15 @@ void DependencyGraph::build(const std::vector<Operation *> &op_sequence) {
             op_sequence.end()) {
           required_producers++;
         }
+      }
+    }
+    // A return ends dataflow execution as soon as it fires, so it waits for
+    // every operation that may write memory, or that write would be lost.
+    // The order of the operations in the block does not matter here.
+    if (isa<func::ReturnOp, neura::ReturnOp>(consumer_op)) {
+      for (Operation *writer : memory_writers) {
+        required_producers++;
+        waiting_returns[writer].push_back(consumer_op);
       }
     }
     consumer_pending_producers[consumer_op] = required_producers;
@@ -214,6 +248,14 @@ void DependencyGraph::updateAfterExecution(Operation *executed_op) {
       if (it != consumer_pending_producers.end() && it->second > 0) {
         it->second--;
       }
+    }
+  }
+
+  // Updates the returns that wait for this operation to write memory.
+  for (Operation *return_op : waiting_returns.lookup(executed_op)) {
+    auto it = consumer_pending_producers.find(return_op);
+    if (it != consumer_pending_producers.end() && it->second > 0) {
+      it->second--;
     }
   }
 }
@@ -247,6 +289,13 @@ DependencyGraph::getReadyToExecuteConsumerOperations(Operation *op) {
           !this->executed_ops.count(user)) {
         dependent_ops.push_back(user);
       }
+    }
+  }
+
+  for (Operation *return_op : waiting_returns.lookup(op)) {
+    if (this->consumer_pending_producers.count(return_op) &&
+        !this->executed_ops.count(return_op)) {
+      dependent_ops.push_back(return_op);
     }
   }
 
@@ -3960,6 +4009,9 @@ int run(func::FuncOp func,
           return EXIT_FAILURE;
         }
 
+        // A return ends execution as soon as it fires. It is not ready until
+        // every operation that may write memory has run (see
+        // DependencyGraph::build), so no write is lost.
         if (should_terminate) {
           if (isVerboseMode()) {
             llvm::outs() << "[neura-interpreter]  "
