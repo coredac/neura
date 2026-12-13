@@ -143,6 +143,22 @@ def PromoteInputArgToConst : Pass<"promote-input-arg-to-const", "ModuleOp"> {
   let constructor = "neura::createPromoteInputArgToConstPass()";
 }
 
+def ChunkVectorLoops : Pass<"chunk-vector-loops", "ModuleOp"> {
+  let summary = "Divides a kernel wider than one function unit into chunks";
+  let description = [{
+    A kernel vectorized with a factor VF larger than the `vector_lanes` of the
+    architecture is divided into VF / vector_lanes chunks. Every chunk runs the
+    same kernel on a contiguous block of the elements, so this pass rewrites
+    the kernel into the kernel of one chunk: vector types become vector_lanes
+    wide, the step of each vector loop and the bound of each loop that indexes
+    an array argument are divided by the number of chunks. The division is
+    recorded in the `chunk_info` attribute of the function.
+
+    Runs on the control-flow form, right after `--lower-llvm-to-neura`.
+  }];
+  let constructor = "neura::createChunkVectorLoopsPass()";
+}
+
 def CanonicalizeCast : Pass<"canonicalize-cast", "ModuleOp"> {
   let summary = "Canonicalizes cast operations in the Neura dialect";
   let description = [{

@@ -2146,7 +2146,25 @@ struct GenerateCodePass
     }
   }
 
-  void writeYAMLOutput(const ArrayConfig &config) {
+  // Writes how the kernel is divided into chunks, so that the launcher can
+  // place each chunk's block of every array and bind its address.
+  void emitYamlForChunkInfo(llvm::raw_fd_ostream &yaml_out,
+                            DictionaryAttr chunk_info) {
+    yaml_out
+        << "chunk_info:\n  num_chunks: "
+        << cast<IntegerAttr>(chunk_info.get(attr::kNumChunks)).getInt()
+        << "\n  elements_per_chunk: "
+        << cast<IntegerAttr>(chunk_info.get(attr::kElementsPerChunk)).getInt()
+        << "\n  chunked_args: [";
+    llvm::interleaveComma(
+        cast<ArrayAttr>(chunk_info.get(attr::kChunkedArgs)), yaml_out,
+        [&](Attribute arg) {
+          yaml_out << '"' << cast<StringAttr>(arg).getValue() << '"';
+        });
+    yaml_out << "]\n";
+  }
+
+  void writeYAMLOutput(const ArrayConfig &config, func::FuncOp function) {
     std::error_code ec;
     llvm::raw_fd_ostream yaml_out("tmp-generated-instructions.yaml", ec);
     if (ec)
@@ -2160,6 +2178,10 @@ struct GenerateCodePass
     yaml_out << "\n  cores:\n";
     for (const Tile &core : config.cores) {
       emitYamlForTile(yaml_out, core);
+    }
+    if (auto chunk_info =
+            function->getAttrOfType<DictionaryAttr>(attr::kChunkInfo)) {
+      emitYamlForChunkInfo(yaml_out, chunk_info);
     }
     yaml_out.close();
   }
@@ -2577,7 +2599,7 @@ struct GenerateCodePass
       std::unordered_set<int> materialized_ids;
       assignInstructionIds(materialized_ids);
       ArrayConfig config = buildArrayConfig(columns, rows, current_compiled_ii);
-      writeYAMLOutput(config);
+      writeYAMLOutput(config, function);
       writeAsmOutput(config);
       writeDfgOutputSSA(function, topology, materialized_ids);
       return success(!timing_field_error);

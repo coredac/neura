@@ -27,6 +27,11 @@ constexpr llvm::StringLiteral kY = "y";
 // Identification & Results.
 constexpr llvm::StringLiteral kDfgId = "dfg_id";
 constexpr llvm::StringLiteral kMappingInfo = "mapping_info";
+// Describes how a kernel wider than one function unit is divided into chunks.
+constexpr llvm::StringLiteral kChunkInfo = "chunk_info";
+constexpr llvm::StringLiteral kNumChunks = "num_chunks";
+constexpr llvm::StringLiteral kElementsPerChunk = "elements_per_chunk";
+constexpr llvm::StringLiteral kChunkedArgs = "chunked_args";
 constexpr llvm::StringLiteral kXTiles = "x_tiles";
 constexpr llvm::StringLiteral kYTiles = "y_tiles";
 constexpr llvm::StringLiteral kCompiledII = "compiled_ii";
