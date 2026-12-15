@@ -14,6 +14,7 @@ namespace mlir {
 #include "Conversion/NeuraConversionPasses.h.inc"
 
 // Neura conversion passes.
+std::unique_ptr<mlir::Pass> createRewriteMathExpToExp2Pass();
 std::unique_ptr<mlir::Pass> createLowerArithToNeuraPass();
 std::unique_ptr<mlir::Pass> createLowerMathToNeuraPass();
 std::unique_ptr<mlir::Pass> createLowerLlvmToNeuraPass();
