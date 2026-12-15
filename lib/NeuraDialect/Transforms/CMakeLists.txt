@@ -14,7 +14,7 @@ add_mlir_library(
     CanonicalizeLiveInPass.cpp
     CanonicalizeCastPass.cpp
     PromoteInputArgToConstPass.cpp
-    ChunkVectorLoopsPass.cpp
+    ShardVectorLoopsPass.cpp
     IterMergePatternPass.cpp
     TransformToSteerControlPass.cpp
     RemovePredicatedTypePass.cpp

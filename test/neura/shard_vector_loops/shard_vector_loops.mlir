@@ -1,16 +1,16 @@
 // A sum-of-squares loop vectorized by 8, compiled for function units with 4
-// lanes. The pass divides it into 2 chunks: the kernel of one chunk is 4 lanes
-// wide, steps by 4 and stops at 32 of the 64 elements.
+// lanes. The pass divides the array into 2 shards: the kernel for one shard is
+// 4 lanes wide, steps by 4 and stops at 32 of the 64 elements.
 // RUN: mlir-neura-opt %s \
 // RUN:   --assign-accelerator \
 // RUN:   --lower-llvm-to-neura \
-// RUN:   --chunk-vector-loops \
+// RUN:   --shard-vector-loops \
 // RUN:   --architecture-spec=%S/../../arch_spec/architecture_with_global_reduce.yaml \
-// RUN:   | FileCheck %s --check-prefix=CHUNK
+// RUN:   | FileCheck %s --check-prefix=SHARD
 // RUN: mlir-neura-opt %s \
 // RUN:   --assign-accelerator \
 // RUN:   --lower-llvm-to-neura \
-// RUN:   --chunk-vector-loops \
+// RUN:   --shard-vector-loops \
 // RUN:   --promote-input-arg-to-const \
 // RUN:   --fold-constant \
 // RUN:   --canonicalize-return \
@@ -46,16 +46,16 @@ func.func @kernel(%a: !llvm.ptr, %out: !llvm.ptr) {
   return
 }
 
-// CHUNK:      func.func @kernel
-// CHUNK-SAME: chunk_info = {chunked_args = ["arg0"], elements_per_chunk = 32 : i64, num_chunks = 2 : i64}
-// CHUNK-DAG:  "neura.constant"() <{value = dense<0> : vector<4xi32>}>
-// CHUNK-DAG:  "neura.constant"() <{value = 4 : i64}>
-// CHUNK-DAG:  "neura.constant"() <{value = 32 : i64}>
-// CHUNK-NOT:  vector<8xi32>
-// CHUNK:      "neura.load"({{.*}}) : (!llvm.ptr) -> vector<4xi32>
-// CHUNK:      "neura.vector.reduce.add"({{.*}}) : (vector<4xi32>) -> i32
+// SHARD:      func.func @kernel
+// SHARD-SAME: shard_info = {elements_per_shard = 32 : i64, num_shards = 2 : i64, sharded_args = ["arg0"]}
+// SHARD-DAG:  "neura.constant"() <{value = dense<0> : vector<4xi32>}>
+// SHARD-DAG:  "neura.constant"() <{value = 4 : i64}>
+// SHARD-DAG:  "neura.constant"() <{value = 32 : i64}>
+// SHARD-NOT:  vector<8xi32>
+// SHARD:      "neura.load"({{.*}}) : (!llvm.ptr) -> vector<4xi32>
+// SHARD:      "neura.vector.reduce.add"({{.*}}) : (vector<4xi32>) -> i32
 
-// YAML:      chunk_info:
-// YAML-NEXT:   num_chunks: 2
-// YAML-NEXT:   elements_per_chunk: 32
-// YAML-NEXT:   chunked_args: ["arg0"]
+// YAML:      shard_info:
+// YAML-NEXT:   num_shards: 2
+// YAML-NEXT:   elements_per_shard: 32
+// YAML-NEXT:   sharded_args: ["arg0"]

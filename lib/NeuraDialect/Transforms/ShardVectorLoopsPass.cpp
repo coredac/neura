@@ -21,7 +21,7 @@
 
 using namespace mlir;
 
-#define GEN_PASS_DEF_CHUNKVECTORLOOPS
+#define GEN_PASS_DEF_SHARDVECTORLOOPS
 #include "NeuraDialect/NeuraPasses.h.inc"
 
 namespace {
@@ -79,7 +79,7 @@ bool blockHasVectorOp(Block &block) {
 
 // Finds the counted loops whose index addresses an array argument of the
 // function. Only these loops iterate over the elements that are divided
-// among the chunks.
+// among the shards.
 // TODO: Supports dynamic loops, whose bound is only known at run time (e.g.
 // i < n, where n is an argument).
 SmallVector<CountedLoop, 2> findArrayLoops(func::FuncOp func) {
@@ -161,40 +161,40 @@ FailureOr<std::optional<int64_t>> findVectorFactor(func::FuncOp func) {
   }
   if (mixed) {
     return func.emitError()
-           << "chunk-vector-loops expects one vectorization factor per "
+           << "shard-vector-loops expects one vectorization factor per "
               "kernel, found vector types of different widths";
   }
   return factor;
 }
 
-Type narrowVectorType(Type type, int64_t num_chunks) {
+Type narrowVectorType(Type type, int64_t num_shards) {
   auto vector = dyn_cast<VectorType>(type);
   if (!vector) {
     return type;
   }
-  return VectorType::get({vector.getNumElements() / num_chunks},
+  return VectorType::get({vector.getNumElements() / num_shards},
                          vector.getElementType());
 }
 
-LogicalResult narrowVectorTypes(func::FuncOp func, int64_t num_chunks) {
+LogicalResult narrowVectorTypes(func::FuncOp func, int64_t num_shards) {
   for (Block &block : func.getBody()) {
     for (BlockArgument argument : block.getArguments()) {
-      argument.setType(narrowVectorType(argument.getType(), num_chunks));
+      argument.setType(narrowVectorType(argument.getType(), num_shards));
     }
     for (Operation &op : block) {
       if (auto constant = dyn_cast<neura::ConstantOp>(op)) {
         if (auto dense = dyn_cast<DenseElementsAttr>(constant.getValue())) {
           if (!dense.isSplat()) {
             return op.emitError()
-                   << "chunk-vector-loops only handles vector constants "
+                   << "shard-vector-loops only handles vector constants "
                       "whose elements are all equal";
           }
           constant.setValueAttr(dense.resizeSplat(
-              cast<ShapedType>(narrowVectorType(dense.getType(), num_chunks))));
+              cast<ShapedType>(narrowVectorType(dense.getType(), num_shards))));
         }
       }
       for (OpResult result : op.getResults()) {
-        result.setType(narrowVectorType(result.getType(), num_chunks));
+        result.setType(narrowVectorType(result.getType(), num_shards));
       }
     }
   }
@@ -212,8 +212,8 @@ public:
     int64_t value = cast<IntegerAttr>(constant.getValue()).getInt();
     if (value % divisor_ != 0) {
       return operand.getOwner()->emitError()
-             << "chunk-vector-loops cannot divide the " << what << " "
-             << value << " into " << divisor_ << " chunks";
+             << "shard-vector-loops cannot divide the " << what << " "
+             << value << " by " << divisor_ << " shards";
     }
     Value &divided = divided_[constant.getOperation()];
     if (!divided) {
@@ -246,7 +246,7 @@ private:
   llvm::SmallPtrSet<Operation *, 4> replaced_;
 };
 
-LogicalResult chunkFunction(func::FuncOp func, int vector_lanes) {
+LogicalResult shardFunction(func::FuncOp func, int vector_lanes) {
   if (func.getBody().empty()) {
     return success();
   }
@@ -266,31 +266,31 @@ LogicalResult chunkFunction(func::FuncOp func, int vector_lanes) {
            << " lanes of a function unit (vector_lanes in the architecture "
               "spec)";
   }
-  int64_t num_chunks = **vector_factor / vector_lanes;
-  if (num_chunks == 1) {
+  int64_t num_shards = **vector_factor / vector_lanes;
+  if (num_shards == 1) {
     return success();
   }
 
   SmallVector<CountedLoop, 2> loops = findArrayLoops(func);
   if (loops.empty()) {
-    return func.emitError() << "chunk-vector-loops found no counted loop "
+    return func.emitError() << "shard-vector-loops found no counted loop "
                                "that indexes an array argument";
   }
 
-  OperandDivider divider(num_chunks);
-  std::optional<int64_t> elements_per_chunk;
-  llvm::SmallPtrSet<Value, 4> chunked_args;
+  OperandDivider divider(num_shards);
+  std::optional<int64_t> elements_per_shard;
+  llvm::SmallPtrSet<Value, 4> sharded_args;
   for (CountedLoop &loop : loops) {
     int64_t bound = *getIntegerConstant(loop.exit_compare.getRhs());
-    if (elements_per_chunk && *elements_per_chunk != bound / num_chunks) {
+    if (elements_per_shard && *elements_per_shard != bound / num_shards) {
       return loop.exit_compare.emitError()
-             << "chunk-vector-loops expects every loop of the kernel to "
+             << "shard-vector-loops expects every loop of the kernel to "
                 "cover the same number of elements";
     }
-    elements_per_chunk = bound / num_chunks;
+    elements_per_shard = bound / num_shards;
     // TODO: Rejects a loop in which an iteration uses the result of an earlier
-    // iteration (e.g. y[i] = y[i-1] + x[i]). Dividing such a loop into chunks
-    // gives a wrong result.
+    // iteration (e.g. y[i] = y[i-1] + x[i]). Dividing the arrays of such a
+    // loop into shards gives a wrong result.
     if (failed(
             divider.divide(loop.exit_compare->getOpOperand(1), "loop bound"))) {
       return failure();
@@ -299,42 +299,43 @@ LogicalResult chunkFunction(func::FuncOp func, int vector_lanes) {
         failed(divider.divide(loop.next->getOpOperand(1), "loop step"))) {
       return failure();
     }
-    chunked_args.insert(loop.indexed_args.begin(), loop.indexed_args.end());
+    sharded_args.insert(loop.indexed_args.begin(), loop.indexed_args.end());
   }
   divider.eraseUnusedOriginals();
 
-  if (failed(narrowVectorTypes(func, num_chunks))) {
+  if (failed(narrowVectorTypes(func, num_shards))) {
     return failure();
   }
 
   Builder builder(func.getContext());
-  SmallVector<Attribute, 4> chunked_arg_names;
+  SmallVector<Attribute, 4> sharded_arg_names;
   for (BlockArgument argument : func.getBody().front().getArguments()) {
-    if (chunked_args.contains(argument)) {
-      chunked_arg_names.push_back(builder.getStringAttr(
+    if (sharded_args.contains(argument)) {
+      sharded_arg_names.push_back(builder.getStringAttr(
           "arg" + std::to_string(argument.getArgNumber())));
     }
   }
   func->setAttr(
-      neura::attr::kChunkInfo,
+      neura::attr::kShardInfo,
       builder.getDictionaryAttr({
-          builder.getNamedAttr(neura::attr::kNumChunks,
-                               builder.getI64IntegerAttr(num_chunks)),
-          builder.getNamedAttr(neura::attr::kElementsPerChunk,
-                               builder.getI64IntegerAttr(*elements_per_chunk)),
-          builder.getNamedAttr(neura::attr::kChunkedArgs,
-                               builder.getArrayAttr(chunked_arg_names)),
+          builder.getNamedAttr(neura::attr::kNumShards,
+                               builder.getI64IntegerAttr(num_shards)),
+          builder.getNamedAttr(neura::attr::kElementsPerShard,
+                               builder.getI64IntegerAttr(*elements_per_shard)),
+          builder.getNamedAttr(neura::attr::kShardedArgs,
+                               builder.getArrayAttr(sharded_arg_names)),
       }));
   return success();
 }
 
-struct ChunkVectorLoopsPass
-    : public PassWrapper<ChunkVectorLoopsPass, OperationPass<ModuleOp>> {
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(ChunkVectorLoopsPass)
+struct ShardVectorLoopsPass
+    : public PassWrapper<ShardVectorLoopsPass, OperationPass<ModuleOp>> {
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(ShardVectorLoopsPass)
 
-  StringRef getArgument() const override { return "chunk-vector-loops"; }
+  StringRef getArgument() const override { return "shard-vector-loops"; }
   StringRef getDescription() const override {
-    return "Divides a kernel wider than one function unit into chunks.";
+    return "Rewrites a kernel wider than one function unit to run on one "
+           "shard of its arrays.";
   }
   void getDependentDialects(DialectRegistry &registry) const override {
     registry.insert<mlir::neura::NeuraDialect>();
@@ -348,7 +349,7 @@ struct ChunkVectorLoopsPass
       if (!accel_attr || accel_attr.getValue() != accel::kNeuraTarget) {
         return;
       }
-      if (failed(chunkFunction(func, vector_lanes))) {
+      if (failed(shardFunction(func, vector_lanes))) {
         signalPassFailure();
       }
     });
@@ -357,7 +358,7 @@ struct ChunkVectorLoopsPass
 } // namespace
 
 namespace mlir::neura {
-std::unique_ptr<Pass> createChunkVectorLoopsPass() {
-  return std::make_unique<ChunkVectorLoopsPass>();
+std::unique_ptr<Pass> createShardVectorLoopsPass() {
+  return std::make_unique<ShardVectorLoopsPass>();
 }
 } // namespace mlir::neura

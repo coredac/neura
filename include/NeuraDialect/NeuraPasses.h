@@ -31,7 +31,7 @@ std::unique_ptr<mlir::Pass> createGenerateCodePass();
 std::unique_ptr<mlir::Pass> createCanonicalizeReturnPass();
 std::unique_ptr<mlir::Pass> createCanonicalizeLiveInPass();
 std::unique_ptr<mlir::Pass> createPromoteInputArgToConstPass();
-std::unique_ptr<mlir::Pass> createChunkVectorLoopsPass();
+std::unique_ptr<mlir::Pass> createShardVectorLoopsPass();
 std::unique_ptr<mlir::Pass> createTransformToSteerControlPass();
 std::unique_ptr<mlir::Pass> createRemovePredicatedTypePass();
 

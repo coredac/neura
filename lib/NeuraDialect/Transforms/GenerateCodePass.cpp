@@ -2146,18 +2146,18 @@ struct GenerateCodePass
     }
   }
 
-  // Writes how the kernel is divided into chunks, so that the launcher can
-  // place each chunk's block of every array and bind its address.
-  void emitYamlForChunkInfo(llvm::raw_fd_ostream &yaml_out,
-                            DictionaryAttr chunk_info) {
+  // Writes how the arrays are divided into shards, so that the launcher can
+  // place every shard and bind its address.
+  void emitYamlForShardInfo(llvm::raw_fd_ostream &yaml_out,
+                            DictionaryAttr shard_info) {
     yaml_out
-        << "chunk_info:\n  num_chunks: "
-        << cast<IntegerAttr>(chunk_info.get(attr::kNumChunks)).getInt()
-        << "\n  elements_per_chunk: "
-        << cast<IntegerAttr>(chunk_info.get(attr::kElementsPerChunk)).getInt()
-        << "\n  chunked_args: [";
+        << "shard_info:\n  num_shards: "
+        << cast<IntegerAttr>(shard_info.get(attr::kNumShards)).getInt()
+        << "\n  elements_per_shard: "
+        << cast<IntegerAttr>(shard_info.get(attr::kElementsPerShard)).getInt()
+        << "\n  sharded_args: [";
     llvm::interleaveComma(
-        cast<ArrayAttr>(chunk_info.get(attr::kChunkedArgs)), yaml_out,
+        cast<ArrayAttr>(shard_info.get(attr::kShardedArgs)), yaml_out,
         [&](Attribute arg) {
           yaml_out << '"' << cast<StringAttr>(arg).getValue() << '"';
         });
@@ -2179,9 +2179,9 @@ struct GenerateCodePass
     for (const Tile &core : config.cores) {
       emitYamlForTile(yaml_out, core);
     }
-    if (auto chunk_info =
-            function->getAttrOfType<DictionaryAttr>(attr::kChunkInfo)) {
-      emitYamlForChunkInfo(yaml_out, chunk_info);
+    if (auto shard_info =
+            function->getAttrOfType<DictionaryAttr>(attr::kShardInfo)) {
+      emitYamlForShardInfo(yaml_out, shard_info);
     }
     yaml_out.close();
   }
