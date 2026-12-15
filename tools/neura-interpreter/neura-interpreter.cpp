@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "NeuraDialect/NeuraAttributes.h"
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -1512,7 +1513,9 @@ bool handleFuncReturnOp(
  * of all operands (including the optional predicate if present), and stores
  * the result as a boolean scalar (1.0f for true, 0.0f for false) in the value
  * map. Errors are returned for insufficient operands or unsupported
- * comparison types.
+ * comparison types. A type may carry an "o" (ordered) or "u" (unordered)
+ * prefix, as in "ogt" or "ult", which decides the result when an operand is
+ * NaN; "ord" and "uno" test only whether an operand is NaN.
  *
  * @param op                             The neura.fcmp operation to handle
  * @param value_to_predicated_data_map   Reference to the map where the
@@ -1561,25 +1564,45 @@ bool handleFCmpOp(
 
   bool fcmp_result = false;
   StringRef cmp_type = op.getCmpType();
+  bool is_unordered = std::isnan(lhs.value) || std::isnan(rhs.value);
   // Evaluates the comparison based on the specified type.
-  if (cmp_type == "eq") {
-    fcmp_result = (lhs.value == rhs.value);
-  } else if (cmp_type == "ne") {
-    fcmp_result = (lhs.value != rhs.value);
-  } else if (cmp_type == "le") {
-    fcmp_result = (lhs.value <= rhs.value);
-  } else if (cmp_type == "lt") {
-    fcmp_result = (lhs.value < rhs.value);
-  } else if (cmp_type == "ge") {
-    fcmp_result = (lhs.value >= rhs.value);
-  } else if (cmp_type == "gt") {
-    fcmp_result = (lhs.value > rhs.value);
+  if (cmp_type == neura::attr::val::kFCmpOrd) {
+    fcmp_result = !is_unordered;
+  } else if (cmp_type == neura::attr::val::kFCmpUno) {
+    fcmp_result = is_unordered;
   } else {
-    if (isVerboseMode()) {
-      llvm::errs() << "[neura-interpreter]  └─ Unsupported comparison type: "
-                   << cmp_type << "\n";
+    // Splits off the "o" (ordered) or "u" (unordered) prefix that the arith
+    // and llvm lowerings keep in front of the relation.
+    StringRef relation = cmp_type;
+    bool has_order_prefix =
+        relation.size() == 3 &&
+        (relation.consume_front(neura::attr::val::kFCmpOrderedPrefix) ||
+         relation.consume_front(neura::attr::val::kFCmpUnorderedPrefix));
+    if (relation == neura::attr::val::kCmpEq) {
+      fcmp_result = (lhs.value == rhs.value);
+    } else if (relation == neura::attr::val::kCmpNe) {
+      fcmp_result = (lhs.value != rhs.value);
+    } else if (relation == neura::attr::val::kCmpLe) {
+      fcmp_result = (lhs.value <= rhs.value);
+    } else if (relation == neura::attr::val::kCmpLt) {
+      fcmp_result = (lhs.value < rhs.value);
+    } else if (relation == neura::attr::val::kCmpGe) {
+      fcmp_result = (lhs.value >= rhs.value);
+    } else if (relation == neura::attr::val::kCmpGt) {
+      fcmp_result = (lhs.value > rhs.value);
+    } else {
+      if (isVerboseMode()) {
+        llvm::errs() << "[neura-interpreter]  └─ Unsupported comparison type: "
+                     << cmp_type << "\n";
+      }
+      return false;
     }
-    return false;
+    // With a NaN operand, an ordered comparison is false and an unordered one
+    // is true, whatever the relation is.
+    if (has_order_prefix && is_unordered) {
+      fcmp_result =
+          cmp_type.starts_with(neura::attr::val::kFCmpUnorderedPrefix);
+    }
   }
 
   bool final_predicate = lhs.predicate && rhs.predicate && pred;

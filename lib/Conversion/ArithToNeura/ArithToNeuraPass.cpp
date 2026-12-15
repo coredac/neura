@@ -1,5 +1,6 @@
 #include "Common/AcceleratorAttrs.h"
 #include "Conversion/NeuraConversionPasses.h"
+#include "NeuraDialect/NeuraAttributes.h"
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -207,6 +208,29 @@ struct ArithCmpiToNeuraICmp : public OpRewritePattern<mlir::arith::CmpIOp> {
   }
 };
 
+struct ArithCmpfToNeuraFCmp : public OpRewritePattern<mlir::arith::CmpFOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(arith::CmpFOp op,
+                                PatternRewriter &rewriter) const override {
+    arith::CmpFPredicate predicate = op.getPredicate();
+    // The always-false and always-true predicates compare nothing, so there is
+    // no comparison for neura.fcmp to perform.
+    if (predicate == arith::CmpFPredicate::AlwaysFalse ||
+        predicate == arith::CmpFPredicate::AlwaysTrue) {
+      return rewriter.notifyMatchFailure(op,
+                                         "unsupported arith.cmpf predicate");
+    }
+
+    // Converts arith CmpFOp to Neura FCmpOp. The predicate keeps its name, so
+    // the "o" or "u" prefix still says how a NaN operand is treated.
+    rewriter.replaceOpWithNewOp<neura::FCmpOp>(
+        op, op.getType(), op.getLhs(), op.getRhs(),
+        rewriter.getStringAttr(arith::stringifyCmpFPredicate(predicate)));
+    return success();
+  }
+};
+
 struct ArithSelectToNeuraSel : public OpRewritePattern<mlir::arith::SelectOp> {
   using OpRewritePattern::OpRewritePattern;
 
@@ -299,8 +323,9 @@ struct ArithMinimumFToNeuraFCmpSel
 
     // minimumf(a, b) → sel(fcmp(a, b, "olt"), a, b)
     // "olt" = ordered less-than: true when a < b (false if either is NaN).
-    Value cmp = rewriter.create<neura::FCmpOp>(loc, result_type, lhs, rhs,
-                                               rewriter.getStringAttr("olt"));
+    Value cmp = rewriter.create<neura::FCmpOp>(
+        loc, result_type, lhs, rhs,
+        rewriter.getStringAttr(attr::val::kFCmpOlt));
     rewriter.replaceOpWithNewOp<neura::SelOp>(op, result_type, cmp, lhs, rhs);
     return success();
   }
@@ -319,8 +344,9 @@ struct ArithMaximumFToNeuraFCmpSel
 
     // maximumf(a, b) → sel(fcmp(a, b, "ogt"), a, b)
     // "ogt" = ordered greater-than: true when a > b (false if either is NaN).
-    Value cmp = rewriter.create<neura::FCmpOp>(loc, result_type, lhs, rhs,
-                                               rewriter.getStringAttr("ogt"));
+    Value cmp = rewriter.create<neura::FCmpOp>(
+        loc, result_type, lhs, rhs,
+        rewriter.getStringAttr(attr::val::kFCmpOgt));
     rewriter.replaceOpWithNewOp<neura::SelOp>(op, result_type, cmp, lhs, rhs);
     return success();
   }
@@ -372,12 +398,13 @@ struct LowerArithToNeuraPass
     RewritePatternSet patterns(context);
     patterns.add<
         ArithFAddToNeuraFAdd, ArithConstantToNeuraConstant, ArithAddIToNeuraAdd,
-        ArithCmpiToNeuraICmp, ArithSelectToNeuraSel, ArithExtUIToNeuraCast,
-        ArithIndexCastToNeuraCast, ArithFDivToNeuraFDiv, ArithExtfToNeuraCast,
-        ArithMulFToNeuraFMul, ArithSubIToNeuraSub, ArithSubFToNeuraFSub,
-        ArithMulIToNeuraMul, ArithDivSIToNeuraDiv, ArithRemSIToNeuraOp,
-        ArithMinimumFToNeuraFCmpSel, ArithMaximumFToNeuraFCmpSel,
-        ArithAndIToNeuraAnd, ArithOrIToNeuraOr>(context);
+        ArithCmpiToNeuraICmp, ArithCmpfToNeuraFCmp, ArithSelectToNeuraSel,
+        ArithExtUIToNeuraCast, ArithIndexCastToNeuraCast, ArithFDivToNeuraFDiv,
+        ArithExtfToNeuraCast, ArithMulFToNeuraFMul, ArithSubIToNeuraSub,
+        ArithSubFToNeuraFSub, ArithMulIToNeuraMul, ArithDivSIToNeuraDiv,
+        ArithRemSIToNeuraOp, ArithMinimumFToNeuraFCmpSel,
+        ArithMaximumFToNeuraFCmpSel, ArithAndIToNeuraAnd, ArithOrIToNeuraOr>(
+        context);
     return patterns;
   }
 
