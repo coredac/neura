@@ -2155,6 +2155,8 @@ struct GenerateCodePass
         << cast<IntegerAttr>(shard_info.get(attr::kNumShards)).getInt()
         << "\n  elements_per_shard: "
         << cast<IntegerAttr>(shard_info.get(attr::kElementsPerShard)).getInt()
+        << "\n  vector_lanes: "
+        << cast<IntegerAttr>(shard_info.get(attr::kVectorLanes)).getInt()
         << "\n  sharded_args: [";
     llvm::interleaveComma(
         cast<ArrayAttr>(shard_info.get(attr::kShardedArgs)), yaml_out,

@@ -47,7 +47,7 @@ func.func @kernel(%a: !llvm.ptr, %out: !llvm.ptr) {
 }
 
 // SHARD:      func.func @kernel
-// SHARD-SAME: shard_info = {elements_per_shard = 32 : i64, num_shards = 2 : i64, sharded_args = ["arg0"]}
+// SHARD-SAME: shard_info = {elements_per_shard = 32 : i64, num_shards = 2 : i64, sharded_args = ["arg0"], vector_lanes = 4 : i64}
 // SHARD-DAG:  "neura.constant"() <{value = dense<0> : vector<4xi32>}>
 // SHARD-DAG:  "neura.constant"() <{value = 4 : i64}>
 // SHARD-DAG:  "neura.constant"() <{value = 32 : i64}>
@@ -58,4 +58,5 @@ func.func @kernel(%a: !llvm.ptr, %out: !llvm.ptr) {
 // YAML:      shard_info:
 // YAML-NEXT:   num_shards: 2
 // YAML-NEXT:   elements_per_shard: 32
+// YAML-NEXT:   vector_lanes: 4
 // YAML-NEXT:   sharded_args: ["arg0"]

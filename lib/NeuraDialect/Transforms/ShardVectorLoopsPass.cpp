@@ -322,6 +322,8 @@ LogicalResult shardFunction(func::FuncOp func, int vector_lanes) {
                                builder.getI64IntegerAttr(num_shards)),
           builder.getNamedAttr(neura::attr::kElementsPerShard,
                                builder.getI64IntegerAttr(*elements_per_shard)),
+          builder.getNamedAttr(neura::attr::kVectorLanes,
+                               builder.getI64IntegerAttr(vector_lanes)),
           builder.getNamedAttr(neura::attr::kShardedArgs,
                                builder.getArrayAttr(sharded_arg_names)),
       }));
