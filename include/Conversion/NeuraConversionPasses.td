@@ -15,6 +15,16 @@ def LowerArithToNeura : Pass<"lower-arith-to-neura", "FuncOp"> {
   let constructor = "mlir::createLowerArithToNeuraPass()";
 }
 
+def LowerMathToNeura : Pass<"lower-math-to-neura", "ModuleOp"> {
+  let summary = "Lower math to Neura dialect";
+  let description = [{
+    Lowers math dialect operations to Neura dialect operations in the
+    functions and neura.kernel operations assigned to the neura accelerator.
+    math.exp2 is the only operation it lowers.
+  }];
+  let constructor = "mlir::createLowerMathToNeuraPass()";
+}
+
 def LowerLlvmToNeura : Pass<"lower-llvm-to-neura", "ModuleOp"> {
   let summary = "Lower LLVM to Neura dialect";
   let description = [{Lower LLVM operations to Neura dialect operations.}];
