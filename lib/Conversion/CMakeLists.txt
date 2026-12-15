@@ -7,6 +7,7 @@ add_subdirectory(MemRefToNeura)
 add_subdirectory(BuiltinToNeura)
 add_subdirectory(TorchToNeura)
 add_subdirectory(MemrefCopyExpand)
+add_subdirectory(VerifyLoweringToNeura)
 
 add_library(MLIRNeuraConversion INTERFACE)
 
@@ -25,5 +26,6 @@ target_link_libraries(MLIRNeuraConversion INTERFACE
   MLIRNeuraBuiltinToNeuraPass
   MLIRNeuraTorchToNeuraPass
   MLIRNeuraMemrefCopyExpandPass
+  MLIRNeuraVerifyLoweringToNeuraPass
   ${dialect_libs}
 )

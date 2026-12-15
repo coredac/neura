@@ -73,4 +73,18 @@ def ExpandMemrefCopy : Pass<"expand-memref-copy", "ModuleOp"> {
   let dependentDialects = ["mlir::affine::AffineDialect"];
 }
 
+def VerifyLoweringToNeura : Pass<"verify-lowering-to-neura", "ModuleOp"> {
+  let summary = "Verify that accelerated regions hold only Neura operations";
+  let description = [{
+    Fails with an error for every operation outside the Neura dialect that is
+    inside a function or a neura.kernel assigned to the neura accelerator. The
+    lower-*-to-neura passes leave an operation in place when they have no
+    pattern for it, so this pass is run after the last of them to name the
+    operations that have no lowering. The operations listed in
+    Conversion/LoweringExemptOps.h are not reported, because the passes that
+    follow accept them. It does not change the IR.
+  }];
+  let constructor = "mlir::createVerifyLoweringToNeuraPass()";
+}
+
 #endif // NEURA_CONVERSION_PASSES_TD
