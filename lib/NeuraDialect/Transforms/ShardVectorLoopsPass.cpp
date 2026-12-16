@@ -133,6 +133,22 @@ SmallVector<CountedLoop, 2> findArrayLoops(func::FuncOp func) {
   return loops;
 }
 
+// The loop index restarts from 0 on every shard, so it may only step the loop,
+// end it, or index an array directly. The pass cannot keep the meaning of any
+// other use, e.g. y[i] = x[i + 1], where the last iteration reads an element of
+// the next shard.
+LogicalResult checkIndexUses(CountedLoop &loop) {
+  for (Operation *user : loop.index.getUsers()) {
+    if (user != loop.next.getOperation() &&
+        user != loop.exit_compare.getOperation() && !isa<neura::GEP>(user)) {
+      return user->emitError()
+             << "shard-vector-loops only supports a loop index that is used "
+                "to step the loop, to end it, or directly as an array index";
+    }
+  }
+  return success();
+}
+
 // Returns the element count shared by all vector types in the function, or
 // nullopt when the function has no vector type.
 FailureOr<std::optional<int64_t>> findVectorFactor(func::FuncOp func) {
@@ -281,6 +297,9 @@ LogicalResult shardFunction(func::FuncOp func, int vector_lanes) {
   std::optional<int64_t> elements_per_shard;
   llvm::SmallPtrSet<Value, 4> sharded_args;
   for (CountedLoop &loop : loops) {
+    if (failed(checkIndexUses(loop))) {
+      return failure();
+    }
     int64_t bound = *getIntegerConstant(loop.exit_compare.getRhs());
     if (elements_per_shard && *elements_per_shard != bound / num_shards) {
       return loop.exit_compare.emitError()
