@@ -133,17 +133,38 @@ SmallVector<CountedLoop, 2> findArrayLoops(func::FuncOp func) {
   return loops;
 }
 
+bool isArrayElement(neura::GEP gep, Value index) {
+  auto base = dyn_cast_or_null<BlockArgument>(gep.getBase());
+  return base && base.getOwner()->isEntryBlock() &&
+         gep.getIndices().size() == 1 && gep.getIndices().front() == index &&
+         llvm::none_of(gep.getResult().getUsers(),
+                       [](Operation *user) { return isa<neura::GEP>(user); });
+}
+
 // The loop index restarts from 0 on every shard, so it may only step the loop,
-// end it, or index an array directly. The pass cannot keep the meaning of any
-// other use, e.g. y[i] = x[i + 1], where the last iteration reads an element of
-// the next shard.
+// end it, or index an array argument directly. The pass cannot keep the meaning
+// of any other use, e.g. y[i] = x[i + 1], where the last iteration reads an
+// element of the next shard.
 LogicalResult checkIndexUses(CountedLoop &loop) {
+  auto reject = [](Operation *user) {
+    return user->emitError()
+           << "shard-vector-loops only supports a loop index that is used to "
+              "step the loop, to end it, or directly as an array index";
+  };
   for (Operation *user : loop.index.getUsers()) {
-    if (user != loop.next.getOperation() &&
-        user != loop.exit_compare.getOperation() && !isa<neura::GEP>(user)) {
-      return user->emitError()
-             << "shard-vector-loops only supports a loop index that is used "
-                "to step the loop, to end it, or directly as an array index";
+    if (user == loop.next.getOperation() ||
+        user == loop.exit_compare.getOperation()) {
+      continue;
+    }
+    auto gep = dyn_cast<neura::GEP>(user);
+    if (!gep || !isArrayElement(gep, loop.index)) {
+      return reject(user);
+    }
+  }
+  for (Operation *user : loop.next->getUsers()) {
+    if (user != loop.exit_compare.getOperation() &&
+        !isa<neura::Br, neura::CondBr>(user)) {
+      return reject(user);
     }
   }
   return success();
