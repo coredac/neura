@@ -143,6 +143,23 @@ def PromoteInputArgToConst : Pass<"promote-input-arg-to-const", "ModuleOp"> {
   let constructor = "neura::createPromoteInputArgToConstPass()";
 }
 
+def ShardVectorLoops : Pass<"shard-vector-loops", "ModuleOp"> {
+  let summary = "Rewrites a kernel wider than one function unit to run on one shard of its arrays";
+  let description = [{
+    The arrays of a kernel vectorized with a factor VF larger than the
+    `vector_lanes` of the architecture are divided into VF / vector_lanes
+    shards. A shard is a contiguous block of the elements, and the same kernel
+    runs on every shard. This pass rewrites the kernel into that kernel:
+    vector types become vector_lanes wide, the step of each vector loop and
+    the bound of each loop that indexes an array argument are divided by the
+    number of shards. The division is recorded in the `shard_info` attribute
+    of the function.
+
+    Runs on the control-flow form, right after `--lower-llvm-to-neura`.
+  }];
+  let constructor = "neura::createShardVectorLoopsPass()";
+}
+
 def CanonicalizeCast : Pass<"canonicalize-cast", "ModuleOp"> {
   let summary = "Canonicalizes cast operations in the Neura dialect";
   let description = [{

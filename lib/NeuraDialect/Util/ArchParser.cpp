@@ -23,6 +23,7 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
   constexpr int kPerCgraDefaultColumns = 4;
   constexpr int kDefaultMaxCtrlMemItems = 20;
   constexpr int kDefaultGlobalReduceEntries = 4;
+  constexpr int kDefaultVectorLanes = 4;
 
   int multi_cgra_rows = kMultiCgraDefaultRows;
   int multi_cgra_columns = kMultiCgraDefaultColumns;
@@ -30,6 +31,7 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
   int per_cgra_columns = kPerCgraDefaultColumns;
   int max_ctrl_mem_items = kDefaultMaxCtrlMemItems;
   int global_reduce_entries = kDefaultGlobalReduceEntries;
+  int vector_lanes = kDefaultVectorLanes;
   mlir::neura::TileDefaults tile_defaults;
   std::vector<mlir::neura::TileOverride> tile_overrides;
   mlir::neura::LinkDefaults link_defaults;
@@ -69,11 +71,12 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
     }
 
     // Parse YAML configuration
-    if (!parseArchitectureYaml(
-            yaml_doc, multi_cgra_rows, multi_cgra_columns,
-            multi_cgra_base_topology, per_cgra_rows, per_cgra_columns,
-            per_cgra_base_topology, max_ctrl_mem_items, global_reduce_entries,
-            tile_defaults, tile_overrides, link_defaults, link_overrides)) {
+    if (!parseArchitectureYaml(yaml_doc, multi_cgra_rows, multi_cgra_columns,
+                               multi_cgra_base_topology, per_cgra_rows,
+                               per_cgra_columns, per_cgra_base_topology,
+                               max_ctrl_mem_items, global_reduce_entries,
+                               vector_lanes, tile_defaults, tile_overrides,
+                               link_defaults, link_overrides)) {
       return failure();
     }
   } else {
@@ -83,7 +86,7 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
 
   return Architecture(multi_cgra_rows, multi_cgra_columns,
                       multi_cgra_base_topology, per_cgra_rows, per_cgra_columns,
-                      max_ctrl_mem_items, global_reduce_entries,
+                      max_ctrl_mem_items, global_reduce_entries, vector_lanes,
                       per_cgra_base_topology, tile_defaults, tile_overrides,
                       link_defaults, link_overrides);
 }
@@ -92,7 +95,7 @@ bool ArchParser::parseArchitectureYaml(
     llvm::yaml::Document &doc, int &multi_cgra_rows, int &multi_cgra_columns,
     mlir::neura::BaseTopology &multi_cgra_base_topology, int &per_cgra_rows,
     int &per_cgra_columns, mlir::neura::BaseTopology &per_cgra_base_topology,
-    int &max_ctrl_mem_items, int &global_reduce_entries,
+    int &max_ctrl_mem_items, int &global_reduce_entries, int &vector_lanes,
     mlir::neura::TileDefaults &tile_defaults,
     std::vector<mlir::neura::TileOverride> &tile_overrides,
     mlir::neura::LinkDefaults &link_defaults,
@@ -181,6 +184,10 @@ bool ArchParser::parseArchitectureYaml(
           if (parseYamlScalarInt(per_cgra_map_key_value_pair.getValue(),
                                  temp_value))
             global_reduce_entries = temp_value;
+        } else if (per_cgra_map_key_ref == kVectorLanes) {
+          if (parseYamlScalarInt(per_cgra_map_key_value_pair.getValue(),
+                                 temp_value))
+            vector_lanes = temp_value;
         }
       }
     } else if (key_ref == kTileDefaults) {
