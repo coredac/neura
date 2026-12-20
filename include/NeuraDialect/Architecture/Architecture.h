@@ -471,7 +471,6 @@ public:
                BaseTopology multi_cgra_base_topology = BaseTopology::MESH,
                int per_cgra_rows = 4, int per_cgra_columns = 4,
                int max_ctrl_mem_items = 20, int global_reduce_entries = 4,
-               int vector_lanes = 4,
                BaseTopology per_cgra_base_topology = BaseTopology::MESH,
                const TileDefaults &tile_defaults = TileDefaults(),
                const std::vector<TileOverride> &tile_overrides =
@@ -490,8 +489,6 @@ public:
   int getPerCgraColumns() const { return per_cgra_columns_; }
   int getMaxCtrlMemItems() const { return max_ctrl_mem_items_; }
   int getGlobalReduceEntries() const { return global_reduce_entries_; }
-  // Number of elements one vector function unit processes per operation.
-  int getVectorLanes() const { return vector_lanes_; }
 
   Link *getLink(int id);
   Link *getLink(int src_tile_x, int src_tile_y, int dst_tile_x, int dst_tile_y);
@@ -566,7 +563,6 @@ private:
   int per_cgra_columns_;
   int max_ctrl_mem_items_;
   int global_reduce_entries_;
-  int vector_lanes_;
 
   BaseTopology multi_cgra_base_topology_;
   BaseTopology per_cgra_base_topology_;

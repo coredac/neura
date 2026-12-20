@@ -2146,27 +2146,7 @@ struct GenerateCodePass
     }
   }
 
-  // Writes how the arrays are divided into shards, so that the launcher can
-  // place every shard and bind its address.
-  void emitYamlForShardInfo(llvm::raw_fd_ostream &yaml_out,
-                            DictionaryAttr shard_info) {
-    yaml_out
-        << "shard_info:\n  num_shards: "
-        << cast<IntegerAttr>(shard_info.get(attr::kNumShards)).getInt()
-        << "\n  elements_per_shard: "
-        << cast<IntegerAttr>(shard_info.get(attr::kElementsPerShard)).getInt()
-        << "\n  vector_lanes: "
-        << cast<IntegerAttr>(shard_info.get(attr::kVectorLanes)).getInt()
-        << "\n  sharded_args: [";
-    llvm::interleaveComma(
-        cast<ArrayAttr>(shard_info.get(attr::kShardedArgs)), yaml_out,
-        [&](Attribute arg) {
-          yaml_out << '"' << cast<StringAttr>(arg).getValue() << '"';
-        });
-    yaml_out << "]\n";
-  }
-
-  void writeYAMLOutput(const ArrayConfig &config, func::FuncOp function) {
+  void writeYAMLOutput(const ArrayConfig &config) {
     std::error_code ec;
     llvm::raw_fd_ostream yaml_out("tmp-generated-instructions.yaml", ec);
     if (ec)
@@ -2180,10 +2160,6 @@ struct GenerateCodePass
     yaml_out << "\n  cores:\n";
     for (const Tile &core : config.cores) {
       emitYamlForTile(yaml_out, core);
-    }
-    if (auto shard_info =
-            function->getAttrOfType<DictionaryAttr>(attr::kShardInfo)) {
-      emitYamlForShardInfo(yaml_out, shard_info);
     }
     yaml_out.close();
   }
@@ -2601,7 +2577,7 @@ struct GenerateCodePass
       std::unordered_set<int> materialized_ids;
       assignInstructionIds(materialized_ids);
       ArrayConfig config = buildArrayConfig(columns, rows, current_compiled_ii);
-      writeYAMLOutput(config, function);
+      writeYAMLOutput(config);
       writeAsmOutput(config);
       writeDfgOutputSSA(function, topology, materialized_ids);
       return success(!timing_field_error);

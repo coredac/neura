@@ -12,7 +12,6 @@ per_cgra_defaults:
   columns: 4
   ctrl_mem_items: 20
   global_reduce_entries: 3
-  vector_lanes: 4
   base_topology: "mesh"
 
 tile_defaults:
