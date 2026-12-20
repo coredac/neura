@@ -78,6 +78,7 @@ struct ArrayConfig {
   int columns;
   int rows;
   int compiled_ii = -1;
+  int vectorization_factor = -1;
   std::vector<Tile> cores;
 };
 
@@ -558,6 +559,36 @@ struct GenerateCodePass
       }
     }
     return -1;
+  }
+
+  // Returns the element count shared by the vector values in the scope, 1 when
+  // the scope has no vector value, or failure when the widths differ.
+  FailureOr<int> getVectorizationFactor(Operation *scope) {
+    std::optional<int64_t> factor;
+    WalkResult result = scope->walk([&](Operation *op) {
+      for (Type type : op->getResultTypes()) {
+        if (auto predicated = dyn_cast<PredicatedValue>(type)) {
+          type = predicated.getValueType();
+        }
+        auto vector = dyn_cast<VectorType>(type);
+        if (!vector) {
+          continue;
+        }
+        if (factor && *factor != vector.getNumElements()) {
+          op->emitError() << "kernel mixes vectors of " << *factor << " and "
+                          << vector.getNumElements()
+                          << " elements; the YAML records one "
+                             "vectorization factor per kernel";
+          return WalkResult::interrupt();
+        }
+        factor = vector.getNumElements();
+      }
+      return WalkResult::advance();
+    });
+    if (result.wasInterrupted()) {
+      return failure();
+    }
+    return factor.value_or(1);
   }
 
   // Derives index_per_ii from an absolute time_step; falls back to time_step
@@ -2157,6 +2188,9 @@ struct GenerateCodePass
     if (config.compiled_ii >= 0) {
       yaml_out << "\n  compiled_ii: " << config.compiled_ii;
     }
+    if (config.vectorization_factor > 1) {
+      yaml_out << "\n  vectorization_factor: " << config.vectorization_factor;
+    }
     yaml_out << "\n  cores:\n";
     for (const Tile &core : config.cores) {
       emitYamlForTile(yaml_out, core);
@@ -2554,6 +2588,10 @@ struct GenerateCodePass
       if (kernel && failed(configureKernel(kernel))) {
         return failure();
       }
+      FailureOr<int> vectorization_factor = getVectorizationFactor(scope);
+      if (failed(vectorization_factor)) {
+        return failure();
+      }
 
       auto [columns, rows] = getArrayDimensions(scope);
       Topology topology = getTopologyFromArchitecture(columns, rows);
@@ -2577,6 +2615,7 @@ struct GenerateCodePass
       std::unordered_set<int> materialized_ids;
       assignInstructionIds(materialized_ids);
       ArrayConfig config = buildArrayConfig(columns, rows, current_compiled_ii);
+      config.vectorization_factor = *vectorization_factor;
       writeYAMLOutput(config);
       writeAsmOutput(config);
       writeDfgOutputSSA(function, topology, materialized_ids);
