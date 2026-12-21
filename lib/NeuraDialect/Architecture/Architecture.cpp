@@ -2,9 +2,11 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -750,6 +752,71 @@ void Architecture::removeLink(int src_tile_x, int src_tile_y, int dst_tile_x,
   if (src_it == coord_to_tile_.end() || dst_it == coord_to_tile_.end())
     return; // One of the tiles does not exist.
   removeLink(src_it->second, dst_it->second);
+}
+
+namespace {
+// Compass names of the unit offsets between two tiles.
+struct CompassName {
+  int dx;
+  int dy;
+  const char *name;
+};
+
+constexpr std::array<CompassName, 8> kCompassNames = {{{1, 0, "EAST"},
+                                                       {-1, 0, "WEST"},
+                                                       {0, 1, "NORTH"},
+                                                       {0, -1, "SOUTH"},
+                                                       {1, 1, "NORTHEAST"},
+                                                       {-1, 1, "NORTHWEST"},
+                                                       {1, -1, "SOUTHEAST"},
+                                                       {-1, -1, "SOUTHWEST"}}};
+} // namespace
+
+std::string Architecture::getPortName(int dx, int dy) {
+  assert((dx != 0 || dy != 0) && "A port must lead to another tile.");
+  for (const auto &compass : kCompassNames) {
+    if (compass.dx == dx && compass.dy == dy)
+      return compass.name;
+  }
+  return "X" + std::to_string(dx) + "Y" + std::to_string(dy);
+}
+
+bool Architecture::verifyTilePorts(llvm::raw_ostream &os) const {
+  bool ok = true;
+  for (Tile *tile : getAllTiles()) {
+    const int x = tile->getX();
+    const int y = tile->getY();
+    // Neighbor offsets (dx, dy) of the tiles this tile links to.
+    std::set<std::pair<int, int>> offsets;
+    for (Link *link : tile->getOutLinks()) {
+      offsets.insert({link->getDstTile()->getX() - x,
+                      link->getDstTile()->getY() - y});
+    }
+    for (Link *link : tile->getInLinks()) {
+      offsets.insert({link->getSrcTile()->getX() - x,
+                      link->getSrcTile()->getY() - y});
+    }
+    // The cardinal ports facing the CGRA edge are reserved.
+    if (x == 0)
+      offsets.insert({-1, 0});
+    if (x == per_cgra_columns_ - 1)
+      offsets.insert({1, 0});
+    if (y == 0)
+      offsets.insert({0, -1});
+    if (y == per_cgra_rows_ - 1)
+      offsets.insert({0, 1});
+
+    if (static_cast<int>(offsets.size()) <= kMaxTilePorts)
+      continue;
+    ok = false;
+    os << "[Architecture] Tile (" << x << ", " << y << ") needs "
+       << offsets.size() << " ports, but a tile has " << kMaxTilePorts
+       << " (edge-facing cardinal ports are reserved):";
+    for (const auto &[dx, dy] : offsets)
+      os << " " << getPortName(dx, dy);
+    os << "\n";
+  }
+  return ok;
 }
 
 bool Architecture::canSupportCounter() const {

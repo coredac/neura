@@ -81,11 +81,14 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
                     "file provided.\n";
   }
 
-  return Architecture(multi_cgra_rows, multi_cgra_columns,
-                      multi_cgra_base_topology, per_cgra_rows, per_cgra_columns,
-                      max_ctrl_mem_items, global_reduce_entries,
-                      per_cgra_base_topology, tile_defaults, tile_overrides,
-                      link_defaults, link_overrides);
+  Architecture architecture(
+      multi_cgra_rows, multi_cgra_columns, multi_cgra_base_topology,
+      per_cgra_rows, per_cgra_columns, max_ctrl_mem_items,
+      global_reduce_entries, per_cgra_base_topology, tile_defaults,
+      tile_overrides, link_defaults, link_overrides);
+  if (!architecture.verifyTilePorts(llvm::errs()))
+    return failure();
+  return std::move(architecture);
 }
 
 bool ArchParser::parseArchitectureYaml(
