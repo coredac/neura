@@ -779,7 +779,13 @@ LogicalResult promoteLiveInValuesToBlockArgs(Region &region,
   // Updates the terminators of predecessor blocks to use the new block
   // arguments instead of the live-in values.
   for (auto &[current_block, live_ins] : all_live_ins) {
-    for (Block *pred_block : current_block->getPredecessors()) {
+    // Copies the predecessors first: the loop below replaces their
+    // terminators, which edits the use list getPredecessors() walks.
+    // A SetVector, because a cond_br with both edges to current_block lists
+    // its block twice, and one visit already updates both edges.
+    SetVector<Block *> pred_blocks(current_block->pred_begin(),
+                                   current_block->pred_end());
+    for (Block *pred_block : pred_blocks) {
       Operation *term_op = pred_block->getTerminator();
 
       if (auto br_op = dyn_cast<neura::Br>(term_op)) {
