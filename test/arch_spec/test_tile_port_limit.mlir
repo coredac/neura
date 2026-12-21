@@ -30,6 +30,18 @@
 // RUN:   --leverage-predicated-value --transform-ctrl-to-data-flow --insert-data-mov \
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
 // RUN:   --architecture-spec=%t-corner9.yaml 2>&1 | FileCheck %s --check-prefix=CORNER9
+//
+// A ring links only from boundary tiles. In a 4-row, 6-column ring, tile (3,2)
+// is interior: it has one base port (the in-link from (3,3)), so five skip
+// links make 6 ports, which fits.
+// RUN: sed -e '12s/columns: 4/columns: 6/' -e '14s/"mesh"/"ring"/' \
+// RUN:   -e 's/^link_overrides:$/&\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 0, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 1, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 2, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 4, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 5, dst_tile_y: 0, existence: true}/' \
+// RUN:   %S/architecture.yaml > %t-ring.yaml
+// RUN: mlir-neura-opt %s --assign-accelerator \
+// RUN:   --lower-llvm-to-neura --canonicalize-return --canonicalize-live-in \
+// RUN:   --leverage-predicated-value --transform-ctrl-to-data-flow --insert-data-mov \
+// RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
+// RUN:   --architecture-spec=%t-ring.yaml 2>&1 | FileCheck %s --check-prefix=RING
 
 func.func @kernel() -> f32 {
   %a = llvm.mlir.constant(1.0 : f32) : f32
@@ -47,3 +59,6 @@ func.func @kernel() -> f32 {
 
 // CORNER9: Tile (0, 0) needs 9 ports, but a tile has 8 (edge-facing cardinal ports are reserved): WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3
 // CORNER9: Failed to get architecture.
+
+// RING-NOT: needs
+// RING-NOT: Failed to get architecture.

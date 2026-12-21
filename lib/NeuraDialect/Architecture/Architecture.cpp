@@ -482,7 +482,7 @@ void Architecture::createRingLinks(int &link_id,
       Tile *tile = it->second;
 
       // Checks if tile is on the boundary.
-      if (isTileOnBoundary(i, j, getPerCgraColumns(), getPerCgraRows())) {
+      if (isTileOnBoundary(i, j, getPerCgraRows(), getPerCgraColumns())) {
         // Creates connections only to adjacent boundary tiles.
         createLinkIfValid(link_id, tile, i - 1, j, link_defaults); // West
         createLinkIfValid(link_id, tile, i + 1, j, link_defaults); // East
