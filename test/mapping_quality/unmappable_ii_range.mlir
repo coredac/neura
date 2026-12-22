@@ -17,7 +17,8 @@
 // RUN:   --architecture-spec=%S/../arch_spec/architecture_4x4.yaml \
 // RUN:   -o %t-single-tile.mlir 2>&1 | FileCheck %s --check-prefix=MIN-II
 
-// No tile of this architecture has the vector_reduce FU, so no II works.
+// No tile of this architecture has the vector_reduce FU, so the mapper reports
+// the operation and the FU instead of searching every II.
 // RUN: not mlir-neura-opt %s \
 // RUN:   --assign-accelerator \
 // RUN:   --lower-llvm-to-neura \
@@ -65,4 +66,5 @@ func.func @reduce(%v: vector<4xi32>) -> i32 {
 
 // MIN-II: error: minimum II 23 (rec_mii = 1, res_mii = 23) exceeds the 20 control memory items (ctrl_mem_items) of the architecture
 
-// NO-II: error: no mapping found for any II from 1 to 20, the control memory items (ctrl_mem_items) of the architecture
+// NO-II: error: operation neura.vector.reduce.add is not supported by any tile of the architecture; enable the vector_reduce function unit on at least one tile
+// NO-II-NOT: no mapping found for any II
