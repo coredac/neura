@@ -143,6 +143,26 @@ def PromoteInputArgToConst : Pass<"promote-input-arg-to-const", "ModuleOp"> {
   let constructor = "neura::createPromoteInputArgToConstPass()";
 }
 
+def AddLoopIndexOffset : Pass<"add-loop-index-offset", "ModuleOp"> {
+  let summary = "Adds a per-CGRA offset to the index of vectorized loops";
+  let description = [{
+    A kernel vectorized wider than a function unit runs on several CGRAs, each
+    on its own lanes of every vector. This pass adds the constant
+    "%index_offset" to every use of the index of a vectorized loop, except its
+    increment and the exit test. The script generator gives the constant a
+    different value on each CGRA.
+
+    Example, for `sum += i * x[i]` vectorized by 8:
+      %addr = gep %x, %i           ->  %i2 = add %i, %index_offset
+                                       %addr = gep %x, %i2
+      %p = vmul %v, %i_vec         ->  %i_vec2 = vadd %i_vec, %index_offset
+                                       %p = vmul %v, %i_vec2
+
+    This pass should run after PromoteInputArgToConst and before FoldConstant.
+  }];
+  let constructor = "neura::createAddLoopIndexOffsetPass()";
+}
+
 def CanonicalizeCast : Pass<"canonicalize-cast", "ModuleOp"> {
   let summary = "Canonicalizes cast operations in the Neura dialect";
   let description = [{
