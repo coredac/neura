@@ -1150,7 +1150,8 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
   int return_earliest_time_step = 0;
   if (isReturnOp(op)) {
     op->getParentRegion()->walk([&](Operation *other) {
-      if (!isa<neura::StoreOp, neura::StoreIndexedOp>(other)) {
+      // The same ops that may write memory as the interpreter's return rule.
+      if (!isa<neura::StoreOp, neura::StoreIndexedOp, neura::MemsetOp>(other)) {
         return;
       }
       for (const MappingLoc &loc : mapping_state.getAllLocsOfOp(other)) {
