@@ -36,6 +36,38 @@ constexpr llvm::StringLiteral kKingMesh = "king_mesh";
 constexpr llvm::StringLiteral kKingMeshAlt = "king mesh";
 constexpr llvm::StringLiteral kRing = "ring";
 
+// Keys of the instruction and DFG YAML that generate-code writes. rows,
+// columns, tile_x and tile_y reuse the keys above.
+constexpr llvm::StringLiteral kArrayConfig = "array_config";
+constexpr llvm::StringLiteral kCompiledII = "compiled_ii";
+constexpr llvm::StringLiteral kSwVectorizationFactor =
+    "sw_vectorization_factor";
+constexpr llvm::StringLiteral kCores = "cores";
+constexpr llvm::StringLiteral kColumn = "column";
+constexpr llvm::StringLiteral kRow = "row";
+constexpr llvm::StringLiteral kCoreId = "core_id";
+constexpr llvm::StringLiteral kEntries = "entries";
+constexpr llvm::StringLiteral kEntryId = "entry_id";
+constexpr llvm::StringLiteral kInstructions = "instructions";
+constexpr llvm::StringLiteral kIndexPerII = "index_per_ii";
+constexpr llvm::StringLiteral kOperations = "operations";
+constexpr llvm::StringLiteral kOpcode = "opcode";
+constexpr llvm::StringLiteral kId = "id";
+constexpr llvm::StringLiteral kReduceId = "reduce_id";
+constexpr llvm::StringLiteral kTimeStep = "time_step";
+constexpr llvm::StringLiteral kInvalidIterations = "invalid_iterations";
+constexpr llvm::StringLiteral kStride = "stride";
+constexpr llvm::StringLiteral kSrcOperands = "src_operands";
+constexpr llvm::StringLiteral kDstOperands = "dst_operands";
+constexpr llvm::StringLiteral kOperand = "operand";
+constexpr llvm::StringLiteral kColor = "color";
+constexpr llvm::StringLiteral kAccess = "access";
+constexpr llvm::StringLiteral kOffsets = "offsets";
+constexpr llvm::StringLiteral kNodes = "nodes";
+constexpr llvm::StringLiteral kEdges = "edges";
+constexpr llvm::StringLiteral kFrom = "from";
+constexpr llvm::StringLiteral kTo = "to";
+
 } // namespace yamlkeys
 } // namespace neura
 } // namespace mlir

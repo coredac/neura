@@ -29,11 +29,13 @@
 #include "NeuraDialect/NeuraAttributes.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "NeuraDialect/NeuraTypes.h"
+#include "NeuraDialect/Util/NeuraYamlKeys.h"
 #include "mlir/IR/AffineMap.h"
 #include <set>
 
 using namespace mlir;
 using namespace neura;
+using namespace mlir::neura::yamlkeys;
 
 namespace {
 
@@ -81,6 +83,7 @@ struct ArrayConfig {
   int columns;
   int rows;
   int compiled_ii = -1;
+  int sw_vectorization_factor = -1;
   std::vector<Tile> cores;
 };
 
@@ -588,6 +591,36 @@ struct GenerateCodePass
       }
     }
     return -1;
+  }
+
+  // Returns the element count shared by the vector values in the scope, 1 when
+  // the scope has no vector value, or failure when the widths differ.
+  FailureOr<int> getVectorizationFactor(Operation *scope) {
+    std::optional<int64_t> factor;
+    WalkResult result = scope->walk([&](Operation *op) {
+      for (Type type : op->getResultTypes()) {
+        if (auto predicated = dyn_cast<PredicatedValue>(type)) {
+          type = predicated.getValueType();
+        }
+        auto vector = dyn_cast<VectorType>(type);
+        if (!vector) {
+          continue;
+        }
+        if (factor && *factor != vector.getNumElements()) {
+          op->emitError() << "kernel mixes vectors of " << *factor << " and "
+                          << vector.getNumElements()
+                          << " elements; the YAML records one "
+                             "vectorization factor per kernel";
+          return WalkResult::interrupt();
+        }
+        factor = vector.getNumElements();
+      }
+      return WalkResult::advance();
+    });
+    if (result.wasInterrupted()) {
+      return failure();
+    }
+    return factor.value_or(1);
   }
 
   // Derives index_per_ii from an absolute time_step; falls back to time_step
@@ -1974,20 +2007,20 @@ struct GenerateCodePass
     if (ec)
       return;
 
-    yaml_out << "nodes:\n";
+    yaml_out << kNodes << ":\n";
     for (const auto &entry : nodes) {
       int id = entry.first;
       const DfgNodeInfo &node = entry.second;
-      yaml_out << "  - id: " << id << "\n"
-               << "    opcode: \"" << escape(node.opcode) << "\"\n"
-               << "    tile_x: " << node.tile_x << "\n"
-               << "    tile_y: " << node.tile_y << "\n"
-               << "    time_step: " << node.time_step << "\n";
+      yaml_out << "  - " << kId << ": " << id << "\n"
+               << "    " << kOpcode << ": \"" << escape(node.opcode) << "\"\n"
+               << "    " << kTileX << ": " << node.tile_x << "\n"
+               << "    " << kTileY << ": " << node.tile_y << "\n"
+               << "    " << kTimeStep << ": " << node.time_step << "\n";
     }
-    yaml_out << "edges:\n";
+    yaml_out << kEdges << ":\n";
     for (const auto &edge : edges) {
-      yaml_out << "  - from: " << edge.first << "\n"
-               << "    to: " << edge.second << "\n";
+      yaml_out << "  - " << kFrom << ": " << edge.first << "\n"
+               << "    " << kTo << ": " << edge.second << "\n";
     }
   }
 
@@ -2115,14 +2148,15 @@ struct GenerateCodePass
   }
 
   void emitYamlForTile(llvm::raw_fd_ostream &yaml_out, const Tile &tile) {
-    yaml_out << "    - column: " << tile.col_idx
-             << "\n      row: " << tile.row_idx << "\n      core_id: \""
-             << tile.core_id << "\"\n      entries:\n";
+    yaml_out << "    - " << kColumn << ": " << tile.col_idx << "\n      "
+             << kRow << ": " << tile.row_idx << "\n      " << kCoreId << ": \""
+             << tile.core_id << "\"\n      " << kEntries << ":\n";
 
     // Groups instructions by index_per_ii.
     IndexGroups index_groups = groupByIndexPerIi(tile.entry.instructions);
 
-    yaml_out << "        - entry_id: \"entry0\"\n          instructions:\n";
+    yaml_out << "        - " << kEntryId << ": \"entry0\"\n          "
+             << kInstructions << ":\n";
     for (const auto &index_pair : index_groups) {
       int index_per_ii = index_pair.first;
       auto operations = index_pair.second;
@@ -2131,30 +2165,34 @@ struct GenerateCodePass
                          return a->time_step < b->time_step;
                        });
 
-      yaml_out << "            - index_per_ii: " << index_per_ii
-               << "\n              operations:\n";
+      yaml_out << "            - " << kIndexPerII << ": " << index_per_ii
+               << "\n              " << kOperations << ":\n";
       for (const Instruction *inst : operations) {
-        yaml_out << "                - opcode: \"" << inst->opcode << "\"\n";
+        yaml_out << "                - " << kOpcode << ": \"" << inst->opcode
+                 << "\"\n";
         if (inst->id >= 0)
-          yaml_out << "                  id: " << inst->id << "\n";
+          yaml_out << "                  " << kId << ": " << inst->id << "\n";
         if (inst->reduce_id >= 0)
-          yaml_out << "                  reduce_id: " << inst->reduce_id
-                   << "\n";
-        yaml_out << "                  time_step: " << inst->time_step << "\n"
-                 << "                  invalid_iterations: "
+          yaml_out << "                  " << kReduceId << ": "
+                   << inst->reduce_id << "\n";
+        yaml_out << "                  " << kTimeStep << ": " << inst->time_step
+                 << "\n"
+                 << "                  " << kInvalidIterations << ": "
                  << inst->invalid_iterations << "\n";
         if (inst->gep_stride >= 0)
-          yaml_out << "                  stride: " << inst->gep_stride << "\n";
+          yaml_out << "                  " << kStride << ": "
+                   << inst->gep_stride << "\n";
         // sources.
         if (!inst->src_operands.empty()) {
-          yaml_out << "                  src_operands:\n";
+          yaml_out << "                  " << kSrcOperands << ":\n";
           for (const Operand &opnd : inst->src_operands) {
-            yaml_out << "                    - operand: \"" << opnd.operand
-                     << "\"\n                      color: \"" << opnd.color
-                     << "\"\n";
+            yaml_out << "                    - " << kOperand << ": \""
+                     << opnd.operand << "\"\n                      " << kColor
+                     << ": \"" << opnd.color << "\"\n";
             if (!opnd.access.empty()) {
-              yaml_out << "                      access: \"" << opnd.access
-                       << "\"\n                      offsets: [";
+              yaml_out << "                      " << kAccess << ": \""
+                       << opnd.access << "\"\n                      "
+                       << kOffsets << ": [";
               for (size_t i = 0; i < opnd.offsets.size(); ++i) {
                 if (i)
                   yaml_out << ", ";
@@ -2166,11 +2204,11 @@ struct GenerateCodePass
         }
         // destinations.
         if (!inst->dst_operands.empty()) {
-          yaml_out << "                  dst_operands:\n";
+          yaml_out << "                  " << kDstOperands << ":\n";
           for (const Operand &opnd : inst->dst_operands)
-            yaml_out << "                    - operand: \"" << opnd.operand
-                     << "\"\n                      color: \"" << opnd.color
-                     << "\"\n";
+            yaml_out << "                    - " << kOperand << ": \""
+                     << opnd.operand << "\"\n                      " << kColor
+                     << ": \"" << opnd.color << "\"\n";
         }
       }
     }
@@ -2182,12 +2220,16 @@ struct GenerateCodePass
     if (ec)
       return;
 
-    yaml_out << "array_config:\n  columns: " << config.columns
-             << "\n  rows: " << config.rows;
+    yaml_out << kArrayConfig << ":\n  " << kColumns << ": " << config.columns
+             << "\n  " << kRows << ": " << config.rows;
     if (config.compiled_ii >= 0) {
-      yaml_out << "\n  compiled_ii: " << config.compiled_ii;
+      yaml_out << "\n  " << kCompiledII << ": " << config.compiled_ii;
     }
-    yaml_out << "\n  cores:\n";
+    if (config.sw_vectorization_factor > 1) {
+      yaml_out << "\n  " << kSwVectorizationFactor << ": "
+               << config.sw_vectorization_factor;
+    }
+    yaml_out << "\n  " << kCores << ":\n";
     for (const Tile &core : config.cores) {
       emitYamlForTile(yaml_out, core);
     }
@@ -2584,6 +2626,10 @@ struct GenerateCodePass
       if (kernel && failed(configureKernel(kernel))) {
         return failure();
       }
+      FailureOr<int> vectorization_factor = getVectorizationFactor(scope);
+      if (failed(vectorization_factor)) {
+        return failure();
+      }
 
       auto [columns, rows] = getArrayDimensions(scope);
       Topology topology = getTopologyFromArchitecture(columns, rows);
@@ -2607,6 +2653,7 @@ struct GenerateCodePass
       std::unordered_set<int> materialized_ids;
       assignInstructionIds(materialized_ids);
       ArrayConfig config = buildArrayConfig(columns, rows, current_compiled_ii);
+      config.sw_vectorization_factor = *vectorization_factor;
       writeYAMLOutput(config);
       writeAsmOutput(config);
       writeDfgOutputSSA(function, topology, materialized_ids);
