@@ -59,6 +59,10 @@ constexpr llvm::StringLiteral kModePredicate = "predicate";
 constexpr llvm::StringLiteral kOpFused = "fused_op";
 constexpr llvm::StringLiteral kNeuraFusedOp = "neura.fused_op";
 
+// Constant that stands for the loop index offset of the CGRA. The script
+// generator replaces it with a number.
+constexpr llvm::StringLiteral kIndexOffset = "%index_offset";
+
 // Relations of a neura.fcmp comparison type, held in the cmpType attribute.
 constexpr llvm::StringLiteral kCmpEq = "eq";
 constexpr llvm::StringLiteral kCmpNe = "ne";

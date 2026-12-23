@@ -239,8 +239,8 @@ static std::string getOpcode(Operation *op) {
 }
 
 // Extracts constant literal from an attribute.
-// Returns formatted string like "#10" or "#3.0", or "arg0" for "%arg0", or
-// empty string if not found.
+// Returns formatted string like "#10" or "#3.0", "#[0, 1]" for a vector of
+// integers, "arg0" for "%arg0", or empty string if not found.
 static std::string extractConstantLiteralFromAttr(Attribute attr) {
   if (!attr)
     return "";
@@ -249,12 +249,26 @@ static std::string extractConstantLiteralFromAttr(Attribute attr) {
     return "#" + std::to_string(integer_attr.getInt());
   if (auto float_attr = dyn_cast<FloatAttr>(attr))
     return "#" + std::to_string(float_attr.getValueAsDouble());
+  if (auto dense_attr = dyn_cast<DenseIntElementsAttr>(attr)) {
+    std::string literal;
+    llvm::raw_string_ostream os(literal);
+    os << "#[";
+    llvm::interleaveComma(dense_attr.getValues<APInt>(), os,
+                          [&](const APInt &value) {
+                            value.print(os, /*isSigned=*/true);
+                          });
+    os << "]";
+    return literal;
+  }
 
   // Handles string attributes like "%arg0" -> "arg0".
   if (auto string_attr = dyn_cast<StringAttr>(attr)) {
     std::string value = string_attr.getValue().str();
     // Checks if the string starts with "%arg" followed by digits.
     if (value.size() > 4 && value.substr(0, 4) == "%arg") {
+      return value.substr(1);
+    }
+    if (value == attr::val::kIndexOffset) {
       return value.substr(1);
     }
   }

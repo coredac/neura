@@ -319,6 +319,8 @@ DEFINE_BINARY_OP_PATTERN(Shl, ShlOp)
 DEFINE_BINARY_OP_PATTERN(And, AndOp)
 // Generates: FuseOrConstantPattern.
 DEFINE_BINARY_OP_PATTERN(Or, OrOp)
+// Generates: FuseVAddConstantPattern.
+DEFINE_BINARY_OP_PATTERN(VAdd, VAddOp)
 
 // Pattern for GEP operation (base + indices).
 // Only folds the base, because the hardware GEP unit takes its constant
@@ -698,6 +700,9 @@ struct FoldConstantPass
     patterns.add<FuseShlConstantPattern>(&getContext());
     patterns.add<FuseAndConstantPattern>(&getContext());
     patterns.add<FuseOrConstantPattern>(&getContext());
+
+    // Adds patterns for vector operations.
+    patterns.add<FuseVAddConstantPattern>(&getContext());
 
     // Adds patterns for memory operations.
     patterns.add<FuseGEPConstantPattern>(&getContext());

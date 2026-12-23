@@ -629,8 +629,11 @@ def Neura_VMulOp : Op<NeuraDialect, "vmul"> {
 // Defines a vector integer addition operation.
 def Neura_VAddOp : Op<NeuraDialect, "vadd"> {
   let summary = "Vector integer addition operation";
+  let description = [{
+    A scalar rhs is added to every lane.
+  }];
   let opName = "vadd";
-  let arguments = (ins AnyType:$lhs, AnyType:$rhs);
+  let arguments = (ins AnyType:$lhs, Optional<AnyType>:$rhs);
   let results = (outs AnyType:$result);
   let traits = [SameOperandsAndResultElementType];
 }
