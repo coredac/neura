@@ -1,5 +1,6 @@
 #include "Common/AcceleratorAttrs.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/LLVMIR/LLVMTypes.h"
 #include "mlir/IR/Attributes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Operation.h"
@@ -238,10 +239,20 @@ static std::string getOpcode(Operation *op) {
   return opcode;
 }
 
-// Extracts constant literal from an attribute.
+// Names a kernel argument by its position and type: "ptr0" for an address, or
+// "val1" for any other value.
+static std::string getArgumentName(Type type, int64_t index) {
+  if (auto predicated = dyn_cast<PredicatedValue>(type))
+    type = predicated.getValueType();
+  bool is_pointer = isa<LLVM::LLVMPointerType, BaseMemRefType>(type);
+  return (is_pointer ? "ptr" : "val") + std::to_string(index);
+}
+
+// Extracts constant literal from an attribute of `op`.
 // Returns formatted string like "#10" or "#3.0", "#[0, 1]" for a vector of
-// integers, "arg0" for "%arg0", or empty string if not found.
-static std::string extractConstantLiteralFromAttr(Attribute attr) {
+// integers, "ptr0" or "val0" for "%arg0", or empty string if not found.
+static std::string extractConstantLiteralFromAttr(Operation *op,
+                                                  Attribute attr) {
   if (!attr)
     return "";
 
@@ -261,12 +272,14 @@ static std::string extractConstantLiteralFromAttr(Attribute attr) {
     return literal;
   }
 
-  // Handles string attributes like "%arg0" -> "arg0".
+  // Handles string attributes like "%arg0" -> "ptr0".
   if (auto string_attr = dyn_cast<StringAttr>(attr)) {
     std::string value = string_attr.getValue().str();
     // Checks if the string starts with "%arg" followed by digits.
     if (value.size() > 4 && value.substr(0, 4) == "%arg") {
-      return value.substr(1);
+      int64_t index = std::stoll(value.substr(4));
+      auto function = op->getParentOfType<func::FuncOp>();
+      return getArgumentName(function.getArgument(index).getType(), index);
     }
     if (value == attr::val::kIndexOffset) {
       return value.substr(1);
@@ -280,7 +293,7 @@ static std::string extractConstantLiteralFromAttr(Attribute attr) {
 static std::string getConstantLiteral(Operation *op) {
   if (isConstant(op)) {
     if (auto value_attr = op->getAttr(attr::kValue)) {
-      std::string result = extractConstantLiteralFromAttr(value_attr);
+      std::string result = extractConstantLiteralFromAttr(op, value_attr);
       if (!result.empty())
         return result;
     }
@@ -289,14 +302,15 @@ static std::string getConstantLiteral(Operation *op) {
 
   // Checks for constant_value attribute in non-CONSTANT operations.
   if (auto constant_value_attr = op->getAttr(attr::kConstantValue)) {
-    std::string result = extractConstantLiteralFromAttr(constant_value_attr);
+    std::string result =
+        extractConstantLiteralFromAttr(op, constant_value_attr);
     if (!result.empty())
       return result;
   }
 
   // Checks for rhs_value attribute (for binary operations with constant RHS).
   if (auto rhs_value_attr = op->getAttr(attr::kRhsValue)) {
-    std::string result = extractConstantLiteralFromAttr(rhs_value_attr);
+    std::string result = extractConstantLiteralFromAttr(op, rhs_value_attr);
     if (!result.empty())
       return result;
   }
@@ -738,7 +752,7 @@ struct GenerateCodePass
           // If there is no attribute, there is no folded constant.
           if (!attr)
             return false;
-          std::string literal = extractConstantLiteralFromAttr(attr);
+          std::string literal = extractConstantLiteralFromAttr(op, attr);
           if (literal.empty()) {
             // Attribute exists but cannot be serialized to current literal
             // form. Keep slot alignment and surface a clear diagnostic.
@@ -2216,15 +2230,16 @@ struct GenerateCodePass
 
   // Direction vs const/reg helpers.
   static bool isDirectionalOperand(const std::string &operand) {
-    // Non-directional operands start with $ (registers), # (constants), or arg
-    // (function arguments).
+    // Non-directional operands start with $ (registers), # (constants), or
+    // ptr / val (function arguments).
     if (operand.empty())
       return false;
     if (operand[0] == '$' || operand[0] == '#')
       return false;
-    // Checks if the operand starts with "arg" followed by digits (e.g., "arg0",
-    // "arg1").
-    if (operand.size() >= 4 && operand.substr(0, 3) == "arg") {
+    // Checks if the operand starts with "ptr" or "val" followed by digits
+    // (e.g., "ptr0", "val1").
+    if (operand.size() >= 4 &&
+        (operand.substr(0, 3) == "ptr" || operand.substr(0, 3) == "val")) {
       // Verifies that the rest is digits.
       bool all_digits = true;
       for (size_t i = 3; i < operand.size(); ++i) {
@@ -2437,7 +2452,8 @@ struct GenerateCodePass
   // them.
   Operand getConfiguredOperand(int64_t index, ArrayRef<int64_t> offsets,
                                bool address) {
-    Operand operand("arg" + std::to_string(index));
+    Operand operand(
+        getArgumentName(current_kernel.getInputs()[index].getType(), index));
     operand.access = address ? "address" : "value";
     operand.offsets.assign(offsets.begin(), offsets.end());
     return operand;
