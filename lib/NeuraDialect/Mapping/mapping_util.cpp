@@ -1154,9 +1154,11 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
       if (!isa<neura::StoreOp, neura::StoreIndexedOp, neura::MemsetOp>(other)) {
         return;
       }
+      // A multi-cycle store is bound at every step it occupies, so the last
+      // one + 1 is where it finishes (same rule as for producers below).
       for (const MappingLoc &loc : mapping_state.getAllLocsOfOp(other)) {
-        return_earliest_time_step = std::max(
-            return_earliest_time_step, loc.time_step + getOpLatency(other));
+        return_earliest_time_step =
+            std::max(return_earliest_time_step, loc.time_step + 1);
       }
     });
   }
