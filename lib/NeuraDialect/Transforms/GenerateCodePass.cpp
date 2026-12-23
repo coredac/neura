@@ -306,43 +306,6 @@ static std::string getConstantLiteral(Operation *op) {
 
 namespace mapping_utils {
 // ----- Topology from Architecture -----.
-// Compass names of the unit offsets between two tiles.
-struct CompassName {
-  int dx;
-  int dy;
-  const char *name;
-};
-
-constexpr std::array<CompassName, 8> kCompassNames = {{{1, 0, "EAST"},
-                                                       {-1, 0, "WEST"},
-                                                       {0, 1, "NORTH"},
-                                                       {0, -1, "SOUTH"},
-                                                       {1, 1, "NORTHEAST"},
-                                                       {-1, 1, "NORTHWEST"},
-                                                       {1, -1, "SOUTHEAST"},
-                                                       {-1, -1, "SOUTHWEST"}}};
-
-// Returns the compass name of a unit offset between two tiles, or an empty
-// string for any other offset.
-static StringRef getCompassName(int dx, int dy) {
-  for (const auto &compass : kCompassNames) {
-    if (compass.dx == dx && compass.dy == dy)
-      return compass.name;
-  }
-  return "";
-}
-
-// Returns the name of the port that leads to the tile at offset (dx, dy).
-// Unit offsets use compass names, and every other offset is named
-// "X<dx>Y<dy>", e.g. "X2Y0" or "X-2Y0".
-static std::string getPortName(int dx, int dy) {
-  assert((dx != 0 || dy != 0) && "A port must lead to another tile.");
-  StringRef compass_name = getCompassName(dx, dy);
-  if (!compass_name.empty())
-    return compass_name.str();
-  return "X" + std::to_string(dx) + "Y" + std::to_string(dy);
-}
-
 // Describes a link. The port names are stored here so that the StringRefs
 // returned by Topology stay valid as long as the Topology exists.
 struct LinkInfo {
@@ -406,7 +369,8 @@ static Topology getTopologyFromArchitecture(int per_cgra_rows,
         topo.links
             .try_emplace(link->getId(),
                          LinkInfo{src_tile->getId(), dst_tile->getId(),
-                                  getPortName(dx, dy), getPortName(-dx, -dy)})
+                                  Architecture::getPortName(dx, dy),
+                                  Architecture::getPortName(-dx, -dy)})
             .second;
     if (!inserted)
       llvm::report_fatal_error("[GenerateCodePass] Duplicate link id " +
