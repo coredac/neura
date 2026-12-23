@@ -1,6 +1,7 @@
-// Checks the per-tile port limit: a tile has 8 data ports, one per neighbor
-// offset it links to, and the cardinal ports facing the CGRA edge are
-// reserved for memory and inter-CGRA connections.
+// Checks the per-tile port limit: a tile has per_cgra_defaults.max_ports_per_tile
+// data ports (8 when the file does not set it), one per neighbor offset it
+// links to, and the cardinal ports facing the CGRA edge are reserved for
+// memory and inter-CGRA connections.
 //
 // An interior king-mesh tile already uses all 8 ports, so one more skip link
 // on tile (1,1) needs a 9th port and is rejected.
@@ -31,6 +32,23 @@
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
 // RUN:   --architecture-spec=%t-corner9.yaml 2>&1 | FileCheck %s --check-prefix=CORNER9
 //
+// The limit comes from the architecture file: with max_ports_per_tile: 6, the
+// corner-8 architecture is rejected and the message names the new limit.
+// RUN: sed 's/^  ctrl_mem_items: 20$/&\n  max_ports_per_tile: 6/' %t-corner8.yaml > %t-corner8-limit6.yaml
+// RUN: not --crash mlir-neura-opt %s --assign-accelerator \
+// RUN:   --lower-llvm-to-neura --canonicalize-return --canonicalize-live-in \
+// RUN:   --leverage-predicated-value --transform-ctrl-to-data-flow --insert-data-mov \
+// RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
+// RUN:   --architecture-spec=%t-corner8-limit6.yaml 2>&1 | FileCheck %s --check-prefix=LIMIT6
+//
+// A limit below 1 is rejected.
+// RUN: sed 's/^  ctrl_mem_items: 20$/&\n  max_ports_per_tile: 0/' %S/architecture.yaml > %t-limit0.yaml
+// RUN: not --crash mlir-neura-opt %s --assign-accelerator \
+// RUN:   --lower-llvm-to-neura --canonicalize-return --canonicalize-live-in \
+// RUN:   --leverage-predicated-value --transform-ctrl-to-data-flow --insert-data-mov \
+// RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
+// RUN:   --architecture-spec=%t-limit0.yaml 2>&1 | FileCheck %s --check-prefix=LIMIT0
+//
 // A ring links only from boundary tiles. In a 4-row, 6-column ring, tile (3,2)
 // is interior: it has one base port (the in-link from (3,3)), so five skip
 // links make 6 ports, which fits.
@@ -59,6 +77,12 @@ func.func @kernel() -> f32 {
 
 // CORNER9: Tile (0, 0) needs 9 ports, but a tile has 8 (edge-facing cardinal ports are reserved): WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3
 // CORNER9: Failed to get architecture.
+
+// LIMIT6: Tile (0, 0) needs 8 ports, but a tile has 6 (edge-facing cardinal ports are reserved): WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y2 X3Y3
+// LIMIT6: Failed to get architecture.
+
+// LIMIT0: per_cgra_defaults.max_ports_per_tile must be at least 1, got 0.
+// LIMIT0: Failed to get architecture.
 
 // RING-NOT: needs
 // RING-NOT: Failed to get architecture.

@@ -30,6 +30,7 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
   int per_cgra_columns = kPerCgraDefaultColumns;
   int max_ctrl_mem_items = kDefaultMaxCtrlMemItems;
   int global_reduce_entries = kDefaultGlobalReduceEntries;
+  int max_ports_per_tile = Architecture::kDefaultMaxTilePorts;
   mlir::neura::TileDefaults tile_defaults;
   std::vector<mlir::neura::TileOverride> tile_overrides;
   mlir::neura::LinkDefaults link_defaults;
@@ -73,6 +74,7 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
             yaml_doc, multi_cgra_rows, multi_cgra_columns,
             multi_cgra_base_topology, per_cgra_rows, per_cgra_columns,
             per_cgra_base_topology, max_ctrl_mem_items, global_reduce_entries,
+            max_ports_per_tile,
             tile_defaults, tile_overrides, link_defaults, link_overrides)) {
       return failure();
     }
@@ -86,7 +88,15 @@ mlir::FailureOr<Architecture> ArchParser::getArchitecture() {
       per_cgra_rows, per_cgra_columns, max_ctrl_mem_items,
       global_reduce_entries, per_cgra_base_topology, tile_defaults,
       tile_overrides, link_defaults, link_overrides);
-  if (!architecture.verifyTilePorts(llvm::errs()))
+  // The port limit is a property of the target hardware, so it comes from the
+  // architecture file rather than being fixed in the compiler.
+  if (max_ports_per_tile < 1) {
+    llvm::errs() << "[ArchParser] per_cgra_defaults.max_ports_per_tile must be "
+                    "at least 1, got "
+                 << max_ports_per_tile << ".\n";
+    return failure();
+  }
+  if (!architecture.verifyTilePorts(max_ports_per_tile, llvm::errs()))
     return failure();
   return std::move(architecture);
 }
@@ -96,6 +106,7 @@ bool ArchParser::parseArchitectureYaml(
     mlir::neura::BaseTopology &multi_cgra_base_topology, int &per_cgra_rows,
     int &per_cgra_columns, mlir::neura::BaseTopology &per_cgra_base_topology,
     int &max_ctrl_mem_items, int &global_reduce_entries,
+    int &max_ports_per_tile,
     mlir::neura::TileDefaults &tile_defaults,
     std::vector<mlir::neura::TileOverride> &tile_overrides,
     mlir::neura::LinkDefaults &link_defaults,
@@ -184,6 +195,10 @@ bool ArchParser::parseArchitectureYaml(
           if (parseYamlScalarInt(per_cgra_map_key_value_pair.getValue(),
                                  temp_value))
             global_reduce_entries = temp_value;
+        } else if (per_cgra_map_key_ref == kMaxPortsPerTile) {
+          if (parseYamlScalarInt(per_cgra_map_key_value_pair.getValue(),
+                                 temp_value))
+            max_ports_per_tile = temp_value;
         }
       }
     } else if (key_ref == kTileDefaults) {

@@ -781,7 +781,8 @@ std::string Architecture::getPortName(int dx, int dy) {
   return "X" + std::to_string(dx) + "Y" + std::to_string(dy);
 }
 
-bool Architecture::verifyTilePorts(llvm::raw_ostream &os) const {
+bool Architecture::verifyTilePorts(int max_ports,
+                                   llvm::raw_ostream &os) const {
   bool ok = true;
   for (Tile *tile : getAllTiles()) {
     const int x = tile->getX();
@@ -806,11 +807,11 @@ bool Architecture::verifyTilePorts(llvm::raw_ostream &os) const {
     if (y == per_cgra_rows_ - 1)
       offsets.insert({0, 1});
 
-    if (static_cast<int>(offsets.size()) <= kMaxTilePorts)
+    if (static_cast<int>(offsets.size()) <= max_ports)
       continue;
     ok = false;
     os << "[Architecture] Tile (" << x << ", " << y << ") needs "
-       << offsets.size() << " ports, but a tile has " << kMaxTilePorts
+       << offsets.size() << " ports, but a tile has " << max_ports
        << " (edge-facing cardinal ports are reserved):";
     for (const auto &[dx, dy] : offsets)
       os << " " << getPortName(dx, dy);

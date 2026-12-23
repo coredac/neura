@@ -513,15 +513,17 @@ public:
   // "X<dx>Y<dy>", e.g. "X2Y0" or "X-2Y0".
   static std::string getPortName(int dx, int dy);
 
-  // Number of data ports on every tile. A tile uses one port per neighbor
-  // offset it links to (in either direction). The cardinal ports facing the
-  // CGRA edge are reserved for memory and inter-CGRA connections, so links
-  // between non-adjacent tiles can only take the remaining ports.
-  static constexpr int kMaxTilePorts = 8;
+  // Default number of data ports on every tile, used when the architecture
+  // file does not set per_cgra_defaults.max_ports_per_tile. A tile uses one
+  // port per neighbor offset it links to (in either direction). The cardinal
+  // ports facing the CGRA edge are reserved for memory and inter-CGRA
+  // connections, so links between non-adjacent tiles can only take the
+  // remaining ports.
+  static constexpr int kDefaultMaxTilePorts = 8;
 
   // Returns false and prints one line per offending tile to `os` when a tile
-  // needs more than kMaxTilePorts ports.
-  bool verifyTilePorts(llvm::raw_ostream &os) const;
+  // needs more than `max_ports` ports.
+  bool verifyTilePorts(int max_ports, llvm::raw_ostream &os) const;
 
   // Clones the architecture but with new per-cgra dimensions.
   // The provided tile_overrides will be appended to the existing ones.
