@@ -1,6 +1,9 @@
 #include <deque>
 #include <fstream>
 #include <memory>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "Common/AcceleratorAttrs.h"
 #include "NeuraDialect/Architecture/Architecture.h"
@@ -19,6 +22,8 @@
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -216,6 +221,61 @@ struct MapToAcceleratorPass
                             << " dfg_id(s) in total\n");
   }
 
+  // Emits an error for each operation kind that no tile of the architecture
+  // supports, naming the function units that provide it. Returns false if any
+  // such operation exists.
+  template <typename OpType>
+  bool reportUnsupportedOps(OpType op, const std::vector<Operation *> &ops,
+                            const Architecture &architecture) {
+    std::set<OperationKind> checked_kinds;
+    std::set<std::string> checked_fallback_ops;
+    bool all_supported = true;
+    for (Operation *candidate : ops) {
+      if (is_non_materialized(candidate)) {
+        continue;
+      }
+      OperationKind kind = getOperationKindFromMlirOp(candidate);
+      // getOperationKindFromMlirOp() returns IAdd for an operation it does not
+      // know, which then runs on any tile with an adder (#369).
+      bool has_no_kind = kind == IAdd && !isa<neura::AddOp>(candidate);
+      bool first_seen =
+          has_no_kind ? checked_fallback_ops
+                            .insert(candidate->getName().getStringRef().str())
+                            .second
+                      : checked_kinds.insert(kind).second;
+      if (!first_seen) {
+        continue;
+      }
+      bool supported =
+          llvm::any_of(architecture.getAllTiles(), [&](Tile *tile) {
+            return tile->canSupportOperation(kind);
+          });
+      if (supported) {
+        continue;
+      }
+      std::vector<std::string> fu_types;
+      for (const auto &[fu_type, kinds] : kFuTypesToOperations) {
+        if (llvm::is_contained(kinds, kind)) {
+          fu_types.push_back(fu_type);
+        }
+      }
+      auto diag = op.emitError()
+                  << "operation " << candidate->getName()
+                  << " is not supported by any tile of the architecture";
+      if (has_no_kind) {
+        diag << "; it has no function unit of its own and is placed on tiles "
+                "with the "
+             << llvm::join(fu_types, " or ")
+             << " function unit, so enable that on at least one tile";
+      } else if (!fu_types.empty()) {
+        diag << "; enable the " << llvm::join(fu_types, " or ")
+             << " function unit on at least one tile";
+      }
+      all_supported = false;
+    }
+    return all_supported;
+  }
+
   // Generic mapping function works for both function and kernel mapping.
   template <typename OpType>
   bool mapRegion(OpType op, Region &region, const Architecture &architecture,
@@ -299,6 +359,12 @@ struct MapToAcceleratorPass
       filtered_ops.push_back(op);
     }
     topologically_sorted_ops = std::move(filtered_ops);
+
+    // An operation that no tile can execute fails every II, so reports it and
+    // the function unit it needs instead of searching the whole II range.
+    if (!reportUnsupportedOps(op, topologically_sorted_ops, architecture)) {
+      return false;
+    }
 
     if (skipped_count > 0) {
       LLVM_DEBUG(llvm::dbgs()

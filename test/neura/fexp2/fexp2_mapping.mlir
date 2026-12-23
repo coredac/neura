@@ -66,5 +66,5 @@ func.func @pow2(%x: f32) -> f32 {
 // LATENCY: "neura.fexp2"(%{{[0-9]+}}) {{{.*}}latency = 3 : i32, mapping_locs = [{{{.*}}time_step = 1 : i32{{.*}}time_step = 2 : i32{{.*}}time_step = 3 : i32
 // LATENCY: "neura.fadd"(%{{[0-9]+}}) {{{.*}}time_step = 4 : i32
 
-// NOUNIT: "neura.fexp2"(%{{[0-9]+}}) : (!neura.data<f32, i1>) -> !neura.data<f32, i1> is not supported by any tile.
+// NOUNIT: error: operation neura.fexp2 is not supported by any tile of the architecture; enable the fexp2 function unit on at least one tile
 // NOUNIT: [MapToAcceleratorPass] Failed to map function.
