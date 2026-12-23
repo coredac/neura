@@ -168,6 +168,10 @@ OperationKind getOperationKindFromMlirOp(Operation *op) {
 }
 
 // Returns true if the operation does not need CGRA tile placement.
+bool mlir::neura::isReturnOp(Operation *op) {
+  return isa<neura::ReturnOp, neura::ReturnVoidOp, neura::ReturnValueOp>(op);
+}
+
 bool is_non_materialized(Operation *op) {
   // Returns true if the operation does not need CGRA tile placement.
   return mlir::isa<neura::ReserveOp, neura::CtrlMovOp, neura::DataMovOp,
@@ -543,6 +547,13 @@ std::vector<std::pair<Operation *, int>> mlir::neura::flatten_level_buckets(
       result.emplace_back(p.first, level);
     }
   }
+
+  // Maps return ops last, so every store is placed before the return and
+  // calculateAward can schedule the return after them.
+  std::stable_partition(result.begin(), result.end(),
+                        [](const std::pair<Operation *, int> &p) {
+                          return !isReturnOp(p.first);
+                        });
 
   return result;
 }
@@ -1133,6 +1144,25 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
   LLVM_DEBUG(llvm::dbgs() << "[calculateAward] Operation: " << *op
                           << "; Producers: " << producers.size() << "\n");
 
+  // A return ends the kernel: the tile that runs it stops issuing, and the
+  // host may read memory right after. So it runs after every store of the
+  // same iteration has finished.
+  int return_earliest_time_step = 0;
+  if (isReturnOp(op)) {
+    op->getParentRegion()->walk([&](Operation *other) {
+      // The same ops that may write memory as the interpreter's return rule.
+      if (!isa<neura::StoreOp, neura::StoreIndexedOp, neura::MemsetOp>(other)) {
+        return;
+      }
+      // A multi-cycle store is bound at every step it occupies, so the last
+      // one + 1 is where it finishes (same rule as for producers below).
+      for (const MappingLoc &loc : mapping_state.getAllLocsOfOp(other)) {
+        return_earliest_time_step =
+            std::max(return_earliest_time_step, loc.time_step + 1);
+      }
+    });
+  }
+
   for (Tile *tile : architecture.getAllTiles()) {
     if (!tile->canSupportOperation(getOperationKindFromMlirOp(op))) {
       LLVM_DEBUG(llvm::dbgs()
@@ -1151,6 +1181,8 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
       earliest_start_time_step =
           std::max(earliest_start_time_step, producer_loc.time_step + 1);
     }
+    earliest_start_time_step =
+        std::max(earliest_start_time_step, return_earliest_time_step);
     int latest_end_time_step = earliest_start_time_step + mapping_state.getII();
     std::vector<MappingLoc> backward_users_locs;
     for (Operation *user : backward_users) {

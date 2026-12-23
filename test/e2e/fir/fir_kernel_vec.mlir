@@ -78,6 +78,7 @@
 // YAML-NEXT:    columns: 4
 // YAML-NEXT:    rows: 4
 // YAML-NEXT:    compiled_ii: 5
+// YAML-NEXT:    sw_vectorization_factor: 4
 // YAML-NEXT:    cores:
 // YAML-NEXT:      - column: 1
 // YAML-NEXT:        row: 0

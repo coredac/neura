@@ -139,6 +139,9 @@ Register *getAvailableRegister(const MappingState &mapping_state, Tile *tile,
 // Returns 1 (single-cycle) if the attribute is not present.
 int getOpLatency(Operation *op);
 
+// Returns true for neura.return, neura.return_void and neura.return_value.
+bool isReturnOp(Operation *op);
+
 // Checks if an operation is a multi-cycle operation (latency > 1).
 bool isMultiCycleOp(Operation *op);
 
