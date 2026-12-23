@@ -228,13 +228,22 @@ struct MapToAcceleratorPass
   bool reportUnsupportedOps(OpType op, const std::vector<Operation *> &ops,
                             const Architecture &architecture) {
     std::set<OperationKind> checked_kinds;
+    std::set<std::string> checked_fallback_ops;
     bool all_supported = true;
     for (Operation *candidate : ops) {
       if (is_non_materialized(candidate)) {
         continue;
       }
       OperationKind kind = getOperationKindFromMlirOp(candidate);
-      if (!checked_kinds.insert(kind).second) {
+      // getOperationKindFromMlirOp() returns IAdd for an operation it does not
+      // know, which then runs on any tile with an adder (#369).
+      bool has_no_kind = kind == IAdd && !isa<neura::AddOp>(candidate);
+      bool first_seen =
+          has_no_kind ? checked_fallback_ops
+                            .insert(candidate->getName().getStringRef().str())
+                            .second
+                      : checked_kinds.insert(kind).second;
+      if (!first_seen) {
         continue;
       }
       bool supported =
@@ -253,7 +262,12 @@ struct MapToAcceleratorPass
       auto diag = op.emitError()
                   << "operation " << candidate->getName()
                   << " is not supported by any tile of the architecture";
-      if (!fu_types.empty()) {
+      if (has_no_kind) {
+        diag << "; it has no function unit of its own and is placed on tiles "
+                "with the "
+             << llvm::join(fu_types, " or ")
+             << " function unit, so enable that on at least one tile";
+      } else if (!fu_types.empty()) {
         diag << "; enable the " << llvm::join(fu_types, " or ")
              << " function unit on at least one tile";
       }
