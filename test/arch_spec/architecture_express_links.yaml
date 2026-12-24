@@ -1,4 +1,4 @@
-# Two layers side by side, joined by skip links. Columns 0-1 form layer 0
+# Two layers side by side, joined by express links. Columns 0-1 form layer 0
 # and columns 2-3 form layer 1. The mesh links between columns 1 and 2 are
 # removed, and each tile (x,y) of layer 0 is linked to tile (x+2,y) of
 # layer 1 in both directions, which models the vertical links of a
@@ -77,7 +77,7 @@ link_overrides:
     dst_tile_y: 3
     existence: false
 
-  # Adds skip links between tile (x,y) and tile (x+2,y).
+  # Adds express links between tile (x,y) and tile (x+2,y).
   - src_tile_x: 0
     src_tile_y: 0
     dst_tile_x: 2
