@@ -1,5 +1,5 @@
-// Maps the fir kernel onto an architecture whose two halves are joined only by multi-hop links.
-// The architecture has no mesh links between columns 1 and 2, so every value that crosses between the two halves uses a multi-hop link of offset (2,0) or (-2,0).
+// Maps the fir kernel onto an architecture whose two halves are joined only by express links.
+// The architecture has no mesh links between columns 1 and 2, so every value that crosses between the two halves uses an express link of offset (2,0) or (-2,0).
 // RUN: clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -o %t-kernel-full.ll %S/../../benchmark/CGRA-Bench/kernels/fir/fir_int.cpp
 // RUN: llvm-extract --rfunc=".*kernel.*" %t-kernel-full.ll -o %t-kernel-only.ll
 // RUN: mlir-translate --import-llvm %t-kernel-only.ll -o %t-kernel.mlir
@@ -18,7 +18,7 @@
 // RUN:   --fold-constant \
 // RUN:   --insert-data-mov \
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
-// RUN:   --architecture-spec=%S/../../arch_spec/architecture_multi_hop_links.yaml \
+// RUN:   --architecture-spec=%S/../../arch_spec/architecture_express_links.yaml \
 // RUN:   --generate-code -o %t-mapping.mlir
 // RUN: cp %t.dir/tmp-generated-instructions.yaml %t-generated-instructions.yaml
 // RUN: cp %t.dir/tmp-generated-instructions.asm %t-generated-instructions.asm

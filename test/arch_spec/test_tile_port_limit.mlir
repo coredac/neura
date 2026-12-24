@@ -3,7 +3,7 @@
 // links to, and the cardinal ports facing the CGRA edge are reserved for
 // memory and inter-CGRA connections.
 //
-// An interior king-mesh tile already uses all 8 ports, so one more multi-hop link
+// An interior king-mesh tile already uses all 8 ports, so one more express link
 // on tile (1,1) needs a 9th port and is rejected.
 // RUN: sed 's/^link_overrides:$/&\n  - {src_tile_x: 1, src_tile_y: 1, dst_tile_x: 3, dst_tile_y: 1, existence: true}/' \
 // RUN:   %S/architecture_king_mesh.yaml > %t-king.yaml
@@ -14,7 +14,7 @@
 // RUN:   --architecture-spec=%t-king.yaml 2>&1 | FileCheck %s --check-prefix=KING
 //
 // The mesh corner tile (0,0) uses E and N, and W and S are reserved. Four
-// multi-hop links bring it to exactly 8 ports, which is accepted.
+// express links bring it to exactly 8 ports, which is accepted.
 // RUN: sed 's/^link_overrides:$/&\n  - {src_tile_x: 0, src_tile_y: 0, dst_tile_x: 2, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 0, src_tile_y: 0, dst_tile_x: 0, dst_tile_y: 2, existence: true}\n  - {src_tile_x: 0, src_tile_y: 0, dst_tile_x: 2, dst_tile_y: 2, existence: true}\n  - {src_tile_x: 3, src_tile_y: 3, dst_tile_x: 0, dst_tile_y: 0, existence: true}/' \
 // RUN:   %S/architecture.yaml > %t-corner8.yaml
 // RUN: mlir-neura-opt %s --assign-accelerator \
@@ -23,7 +23,7 @@
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
 // RUN:   --architecture-spec=%t-corner8.yaml 2>&1 | FileCheck %s --check-prefix=CORNER8
 //
-// A fifth multi-hop link needs a 9th port on tile (0,0).
+// A fifth express link needs a 9th port on tile (0,0).
 // RUN: sed 's/^link_overrides:$/&\n  - {src_tile_x: 0, src_tile_y: 0, dst_tile_x: 2, dst_tile_y: 1, existence: true}/' \
 // RUN:   %t-corner8.yaml > %t-corner9.yaml
 // RUN: not --crash mlir-neura-opt %s --assign-accelerator \
@@ -50,7 +50,7 @@
 // RUN:   --architecture-spec=%t-limit0.yaml 2>&1 | FileCheck %s --check-prefix=LIMIT0
 //
 // A ring links only from boundary tiles. In a 4-row, 6-column ring, tile (3,2)
-// is interior: it has one base port (the in-link from (3,3)), so five multi-hop
+// is interior: it has one base port (the in-link from (3,3)), so five express
 // links make 6 ports, which fits.
 // RUN: sed -e '12s/columns: 4/columns: 6/' -e '14s/"mesh"/"ring"/' \
 // RUN:   -e 's/^link_overrides:$/&\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 0, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 1, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 2, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 4, dst_tile_y: 0, existence: true}\n  - {src_tile_x: 3, src_tile_y: 2, dst_tile_x: 5, dst_tile_y: 0, existence: true}/' \

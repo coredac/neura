@@ -1,6 +1,6 @@
 // Checks that links between non-adjacent tiles get "X<dx>Y<dy>" port names.
 // The architecture has no mesh links between columns 1 and 2, so every value
-// that crosses between the two halves uses a multi-hop link of offset (2,0) or
+// that crosses between the two halves uses an express link of offset (2,0) or
 // (-2,0).
 // RUN: mkdir -p %t.dir
 // RUN: cd %t.dir && mlir-neura-opt %s \
@@ -12,12 +12,12 @@
 // RUN:   --transform-ctrl-to-data-flow \
 // RUN:   --insert-data-mov \
 // RUN:   --map-to-accelerator="mapping-strategy=heuristic" \
-// RUN:   --architecture-spec=%S/../arch_spec/architecture_multi_hop_links.yaml \
+// RUN:   --architecture-spec=%S/../arch_spec/architecture_express_links.yaml \
 // RUN:   --generate-code -o %t-mapping.mlir
 // RUN: FileCheck %s --input-file=%t.dir/tmp-generated-instructions.yaml --check-prefix=YAML --implicit-check-not=LOCAL
 // RUN: FileCheck %s --input-file=%t.dir/tmp-generated-instructions.asm --check-prefix=ASM --implicit-check-not=LOCAL
 
-func.func @loop_test_multi_hop_links() -> f32 {
+func.func @loop_test_express_links() -> f32 {
   %n        = llvm.mlir.constant(10 : i64) : i64
   %c0       = llvm.mlir.constant(0  : i64) : i64
   %c1       = llvm.mlir.constant(1  : i64) : i64
