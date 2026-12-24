@@ -132,14 +132,86 @@ static void processYields(neura::KernelOp kernel_op, OpBuilder &builder) {
   }
 }
 
-static void processReturnVoidBlock(Block *ret_block,
+// Returns the outermost loops of the block: the neura.loop_control operations
+// whose parent valid signal does not come from another neura.loop_control.
+static SmallVector<neura::LoopControlOp> collectOutermostLoops(Block *block) {
+  SmallVector<neura::LoopControlOp> outermost_loops;
+  for (Operation &op : *block) {
+    auto loop_control = dyn_cast<neura::LoopControlOp>(&op);
+    if (!loop_control) {
+      continue;
+    }
+    Operation *parent = loop_control.getParentValid().getDefiningOp();
+    if (!parent || !isa<neura::LoopControlOp>(parent)) {
+      outermost_loops.push_back(loop_control);
+    }
+  }
+  return outermost_loops;
+}
+
+// Creates the trigger of a void return in the entry block, which no branch
+// leads to. Returns nullptr after emitting an error if the block has more
+// than one outermost loop.
+static Value createEntryBlockReturnTrigger(Block *entry_block,
+                                           neura::ReturnOp void_ret_op,
+                                           OpBuilder &builder) {
+  SmallVector<neura::LoopControlOp> outermost_loops =
+      collectOutermostLoops(entry_block);
+  if (outermost_loops.size() > 1) {
+    void_ret_op.emitError()
+        << "void return in a block with " << outermost_loops.size()
+        << " outermost loops is not supported; only one loop nest can "
+           "trigger the return";
+    return nullptr;
+  }
+
+  Location loc = void_ret_op.getLoc();
+  builder.setInsertionPoint(void_ret_op);
+
+  // A return ends execution, so in a block with a loop it fires when the
+  // loop completes: the negated valid signal of the loop, granted by itself,
+  // is valid only once the loop has finished.
+  if (outermost_loops.size() == 1) {
+    Value valid = outermost_loops.front().getValid();
+    auto loop_done = builder.create<neura::NotOp>(loc, valid.getType(), valid);
+    return builder
+        .create<neura::GrantPredicateOp>(
+            loc, valid.getType(), loop_done.getResult(), loop_done.getResult())
+        .getResult();
+  }
+
+  // Without a loop the return fires once per invocation, so a one-time grant
+  // of true triggers it.
+  auto true_value = builder.create<neura::ConstantOp>(
+      loc, builder.getI1Type(), builder.getBoolAttr(true));
+  return builder
+      .create<neura::GrantOnceOp>(loc, builder.getI1Type(),
+                                  true_value.getResult())
+      .getResult();
+}
+
+// Adds a trigger to a void return. Returns false after emitting an error if
+// the return cannot be triggered.
+static bool processReturnVoidBlock(Block *ret_block,
                                    neura::ReturnOp void_ret_op,
                                    OpBuilder &builder) {
-  SmallVector<Block *> predecessor_blocks(ret_block->getPredecessors());
-  // Entry bolock with return_void is unreachable; no action needed.
-  if (predecessor_blocks.empty()) {
-    assert(false && "Entry block with neura.return_void is unreachable.");
+  if (ret_block->isEntryBlock()) {
+    Value trigger =
+        createEntryBlockReturnTrigger(ret_block, void_ret_op, builder);
+    if (!trigger) {
+      return false;
+    }
+    builder.setInsertionPoint(void_ret_op);
+    auto new_ret =
+        builder.create<neura::ReturnOp>(void_ret_op.getLoc(), trigger);
+    new_ret->setAttr(kReturnTypeAttr, builder.getStringAttr(kReturnTypeVoid));
+    void_ret_op.erase();
+    return true;
   }
+
+  SmallVector<Block *> predecessor_blocks(ret_block->getPredecessors());
+  assert(!predecessor_blocks.empty() &&
+         "Block with neura.return_void is unreachable.");
 
   // Seperates predecessor blocks into cond_br and br blocks.
   SmallVector<Block *> cond_br_preds;
@@ -194,7 +266,7 @@ static void processReturnVoidBlock(Block *ret_block,
   if (cond_br_preds.empty()) {
     void_ret_op.erase();
     ret_block->erase();
-    return;
+    return true;
   }
 
   // Handles cond_preds: adds a block argument for the trigger value, and
@@ -248,10 +320,12 @@ static void processReturnVoidBlock(Block *ret_block,
       builder.create<neura::ReturnOp>(void_ret_op.getLoc(), trigger_arg);
   new_ret->setAttr(kReturnTypeAttr, builder.getStringAttr(kReturnTypeVoid));
   void_ret_op.erase();
+  return true;
 }
 
-// Processes void returns in kernel (same logic as function).
-static void processVoidReturnsInKernel(neura::KernelOp kernel_op,
+// Processes void returns in kernel (same logic as function). Returns false
+// if a return cannot be triggered.
+static bool processVoidReturnsInKernel(neura::KernelOp kernel_op,
                                        OpBuilder &builder) {
   Region &kernel_region = kernel_op.getBody();
 
@@ -273,8 +347,11 @@ static void processVoidReturnsInKernel(neura::KernelOp kernel_op,
   for (neura::ReturnOp ret_void_op : ret_void_ops) {
     Block *ret_block = ret_void_op->getBlock();
 
-    processReturnVoidBlock(ret_block, ret_void_op, builder);
+    if (!processReturnVoidBlock(ret_block, ret_void_op, builder)) {
+      return false;
+    }
   }
+  return true;
 }
 
 struct CanonicalizeReturnPass
@@ -293,6 +370,7 @@ struct CanonicalizeReturnPass
   void runOnOperation() override {
     ModuleOp module_op = getOperation();
     OpBuilder builder(module_op.getContext());
+    bool has_untriggered_return = false;
 
     // Processes all functions.
     module_op.walk([&](func::FuncOp func_op) {
@@ -332,7 +410,10 @@ struct CanonicalizeReturnPass
       for (neura::ReturnOp ret_void_op : ret_void_ops) {
         Block *ret_block = ret_void_op->getBlock();
 
-        processReturnVoidBlock(ret_block, ret_void_op, builder);
+        if (!processReturnVoidBlock(ret_block, ret_void_op, builder)) {
+          has_untriggered_return = true;
+          return;
+        }
       }
     });
 
@@ -354,9 +435,15 @@ struct CanonicalizeReturnPass
       bool has_counter = kernelHasCounter(kernel_op);
       if (!has_counter) {
         llvm::errs() << "[canonicalize] Processing void returns in kernel\n";
-        processVoidReturnsInKernel(kernel_op, builder);
+        if (!processVoidReturnsInKernel(kernel_op, builder)) {
+          has_untriggered_return = true;
+        }
       }
     });
+
+    if (has_untriggered_return) {
+      signalPassFailure();
+    }
   }
 };
 } // namespace

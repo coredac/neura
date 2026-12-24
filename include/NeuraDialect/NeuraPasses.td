@@ -115,7 +115,12 @@ def CanonicalizeReturn : Pass<"canonicalize-return", "ModuleOp"> {
   let description = [{
     This pass processes void functions and adds trigger conditions to their
     return operations. For void functions, the return operation needs an
-    execution condition to properly trigger in dataflow mode.
+    execution condition to properly trigger in dataflow mode. A void return
+    in the entry block has no branch to take the condition from. If the block
+    has no neura.loop_control, a neura.grant_once of a true constant triggers
+    the return once per invocation. If it has one loop nest, the negated valid
+    signal of the outermost neura.loop_control triggers it when the loop
+    completes. More than one loop nest in the block is an error.
     
     This pass should run before CanonicalizeLiveIn and TransformCtrlToDataFlow.
   }];
