@@ -148,7 +148,7 @@
 // YAML-NEXT:                   time_step: 2
 // YAML-NEXT:                   invalid_iterations: 0
 // YAML-NEXT:                   src_operands:
-// YAML-NEXT:                     - operand: "arg0"
+// YAML-NEXT:                     - operand: "ptr0"
 // YAML-NEXT:                       color: "RED"
 // YAML-NEXT:                     - operand: "$0"
 // YAML-NEXT:                       color: "RED"
@@ -187,7 +187,7 @@
 // ASM-NEXT:   PHI_START, [WEST, RED], [$0] -> [$0], [NORTH, RED] (t=1, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=1)
 // ASM-NEXT: {
-// ASM-NEXT:   GEP, [arg0], [$0] -> [$0] (t=2, inv_iters=0)
+// ASM-NEXT:   GEP, [ptr0], [$0] -> [$0] (t=2, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=2)
 // ASM-NEXT: {
 // ASM-NEXT:   LOAD, [$0] -> [$0] (t=3, inv_iters=0)
@@ -203,7 +203,7 @@
 // ASM-NEXT:   SEXT, [$0] -> [$0] (t=7, inv_iters=1)
 // ASM-NEXT: } (idx_per_ii=1)
 // ASM-NEXT: {
-// ASM-NEXT:   GEP, [arg1], [$0] -> [$0], [$8] (t=8, inv_iters=1)
+// ASM-NEXT:   GEP, [ptr1], [$0] -> [$0], [$8] (t=8, inv_iters=1)
 // ASM-NEXT: } (idx_per_ii=2)
 // ASM-NEXT: {
 // ASM-NEXT:   LOAD, [$0] -> [$0] (t=9, inv_iters=1)

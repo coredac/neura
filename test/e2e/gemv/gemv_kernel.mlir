@@ -194,13 +194,13 @@
 // ASM-NEXT:    SHL, [$0], [#2] -> [$0] (t=2, inv_iters=0)
 // ASM-NEXT:  } (idx_per_ii=2)
 // ASM-NEXT:  {
-// ASM-NEXT:    GEP, [arg0], [$0] -> [NORTH, RED] (t=3, inv_iters=0)
+// ASM-NEXT:    GEP, [ptr0], [$0] -> [NORTH, RED] (t=3, inv_iters=0)
 // ASM-NEXT:  } (idx_per_ii=3)
 // ASM-NEXT:  {
 // ASM-NEXT:    DATA_MOV, [NORTH, RED] -> [$0] (t=7, inv_iters=0)
 // ASM-NEXT:  } (idx_per_ii=7)
 // ASM-NEXT:  {
-// ASM-NEXT:    GEP, [arg2], [$0] -> [EAST, RED] (t=9, inv_iters=0)
+// ASM-NEXT:    GEP, [ptr2], [$0] -> [EAST, RED] (t=9, inv_iters=0)
 // ASM-NEXT:  } (idx_per_ii=9)
 // ASM:  PE(1,0):
 // ASM-NEXT:  {

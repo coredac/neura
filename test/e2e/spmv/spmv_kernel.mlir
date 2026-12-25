@@ -148,7 +148,7 @@
 // ASM-NEXT:   GRANT_PREDICATE, [$1], [$8] -> [EAST, RED] (t=15, inv_iters=1)
 // ASM-NEXT: } (idx_per_ii=0)
 // ASM-NEXT: {
-// ASM-NEXT:   GRANT_ONCE, [arg0] -> [$0] (t=2, inv_iters=0)
+// ASM-NEXT:   GRANT_ONCE, [val0] -> [$0] (t=2, inv_iters=0)
 // ASM-NEXT:   DATA_MOV, [EAST, RED] -> [EAST, RED] (t=2, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=2)
 // ASM-NEXT: {
