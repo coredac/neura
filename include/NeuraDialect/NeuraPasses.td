@@ -118,9 +118,11 @@ def CanonicalizeReturn : Pass<"canonicalize-return", "ModuleOp"> {
     execution condition to properly trigger in dataflow mode. A void return
     in the entry block has no branch to take the condition from. If the block
     has no neura.loop_control, a neura.grant_once of a true constant triggers
-    the return once per invocation. If it has one loop nest, the negated valid
-    signal of the outermost neura.loop_control triggers it when the loop
-    completes. More than one loop nest in the block is an error.
+    the return once per invocation. If it has loop nests, each one starts from
+    the done signal of the one before it, and the done signal of the last one,
+    the negated valid signal of its outermost neura.loop_control granted by
+    itself, triggers the return when that loop completes. Loop nests that do
+    not form one such chain are an error.
     
     This pass should run before CanonicalizeLiveIn and TransformCtrlToDataFlow.
   }];
