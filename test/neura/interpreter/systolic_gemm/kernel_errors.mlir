@@ -3,6 +3,7 @@
 // RUN: not neura-interpreter %t/kernel_result.mlir --dataflow 2>&1 | FileCheck %t/kernel_result.mlir
 // RUN: not neura-interpreter %t/memref_type.mlir --dataflow 2>&1 | FileCheck %t/memref_type.mlir
 // RUN: not neura-interpreter %t/trip_count.mlir --dataflow 2>&1 | FileCheck %t/trip_count.mlir
+// RUN: not neura-interpreter %t/map_arity.mlir --dataflow 2>&1 | FileCheck %t/map_arity.mlir
 // RUN: not neura-interpreter %t/nested_kernel.mlir --dataflow 2>&1 | FileCheck %t/nested_kernel.mlir
 // RUN: not neura-interpreter %t/folded_store.mlir --dataflow 2>&1 | FileCheck %t/folded_store.mlir
 // RUN: not neura-interpreter %t/one_input.mlir --memory-in=%t/size.json 2>&1 | FileCheck %s --check-prefix=SIZE
@@ -69,6 +70,21 @@ func.func @trip_count(%a: memref<3xi32>) {
   return
 }
 // CHECK: neura.kernel: load/store constants arrays disagree on trip count
+
+//--- map_arity.mlir
+func.func @map_arity(%a: memref<1xi32>, %w: memref<1xi32>) {
+  neura.kernel inputs(%a, %w : memref<1xi32>, memref<1xi32>) attributes {
+    kernel_metadata = {kind = "template", template = {name = "systolic_array",
+      stationary = {kernel_input = 1 : i32, map = affine_map<(x) -> (0)>}}}
+  } {
+  ^bb0(%arg_a: memref<1xi32>, %arg_w: memref<1xi32>):
+    %v = "neura.load"(%arg_a) {constants = array<i64: 0>} : (memref<1xi32>) -> i32
+    %r:2 = "neura.mac"(%v) {placement = {x = 0 : i32, y = 0 : i32}} : (i32) -> (i32, i32)
+    neura.yield
+  }
+  return
+}
+// CHECK: neura.mac: stationary map must have two dimensions (x, y) and no symbols
 
 //--- nested_kernel.mlir
 func.func @nested_kernel(%a: memref<1xi32>) {
