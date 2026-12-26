@@ -2,6 +2,7 @@
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
 #include "NeuraDialect/NeuraPasses.h"
+#include "NeuraDialect/Util/LoopControlUtils.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/LLVMIR/LLVMTypes.h"
@@ -9,6 +10,8 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/Pass/Pass.h"
+#include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
@@ -132,52 +135,69 @@ static void processYields(neura::KernelOp kernel_op, OpBuilder &builder) {
   }
 }
 
-// Returns the outermost loops of the block: the neura.loop_control operations
-// whose parent valid signal does not come from another neura.loop_control.
-static SmallVector<neura::LoopControlOp> collectOutermostLoops(Block *block) {
+// Returns true if the loop is nested in another loop, that is, if the first
+// loop of its chain of sibling loops takes its parent valid signal from a
+// neura.loop_control.
+static bool isNestedLoop(neura::LoopControlOp loop_control) {
+  while (neura::LoopControlOp previous_sibling =
+             neura::getLoopOfDoneSignal(loop_control.getParentValid())) {
+    loop_control = previous_sibling;
+  }
+  return loop_control.getParentValid().getDefiningOp<neura::LoopControlOp>();
+}
+
+// Returns the outermost loops of the block that no other loop starts from:
+// the neura.loop_control operations that are not nested in another loop and
+// whose done signal is not the parent valid signal of a sibling loop.
+static SmallVector<neura::LoopControlOp>
+collectLastOutermostLoops(Block *block) {
   SmallVector<neura::LoopControlOp> outermost_loops;
+  DenseSet<Operation *> loops_with_next_sibling;
   for (Operation &op : *block) {
     auto loop_control = dyn_cast<neura::LoopControlOp>(&op);
     if (!loop_control) {
       continue;
     }
-    Operation *parent = loop_control.getParentValid().getDefiningOp();
-    if (!parent || !isa<neura::LoopControlOp>(parent)) {
+    if (neura::LoopControlOp previous_sibling =
+            neura::getLoopOfDoneSignal(loop_control.getParentValid())) {
+      loops_with_next_sibling.insert(previous_sibling);
+    }
+    if (!isNestedLoop(loop_control)) {
       outermost_loops.push_back(loop_control);
     }
   }
+  llvm::erase_if(outermost_loops, [&](neura::LoopControlOp loop_control) {
+    return loops_with_next_sibling.contains(loop_control);
+  });
   return outermost_loops;
 }
 
 // Creates the trigger of a void return in the entry block, which no branch
-// leads to. Returns nullptr after emitting an error if the block has more
-// than one outermost loop.
+// leads to. Returns nullptr after emitting an error if the loop nests of the
+// block do not form one chain.
 static Value createEntryBlockReturnTrigger(Block *entry_block,
                                            neura::ReturnOp void_ret_op,
                                            OpBuilder &builder) {
-  SmallVector<neura::LoopControlOp> outermost_loops =
-      collectOutermostLoops(entry_block);
-  if (outermost_loops.size() > 1) {
+  SmallVector<neura::LoopControlOp> last_loops =
+      collectLastOutermostLoops(entry_block);
+  if (last_loops.size() > 1) {
     void_ret_op.emitError()
-        << "void return in a block with " << outermost_loops.size()
-        << " outermost loops is not supported; only one loop nest can "
-           "trigger the return";
+        << "void return in a block with " << last_loops.size()
+        << " loop nests that no other loop nest starts from is not "
+           "supported; only the last loop nest of one chain can trigger the "
+           "return";
     return nullptr;
   }
 
   Location loc = void_ret_op.getLoc();
   builder.setInsertionPoint(void_ret_op);
 
-  // A return ends execution, so in a block with a loop it fires when the
-  // loop completes: the negated valid signal of the loop, granted by itself,
-  // is valid only once the loop has finished.
-  if (outermost_loops.size() == 1) {
-    Value valid = outermost_loops.front().getValid();
-    auto loop_done = builder.create<neura::NotOp>(loc, valid.getType(), valid);
-    return builder
-        .create<neura::GrantPredicateOp>(
-            loc, valid.getType(), loop_done.getResult(), loop_done.getResult())
-        .getResult();
+  // A return ends execution, so in a block with loops it fires when the last
+  // loop nest completes. Each loop nest starts from the done signal of the
+  // one before it, so the last one completes after all the others.
+  if (last_loops.size() == 1) {
+    return neura::createLoopDoneSignal(builder, loc,
+                                       last_loops.front().getValid());
   }
 
   // Without a loop the return fires once per invocation, so a one-time grant

@@ -79,7 +79,9 @@ def LowerAffineToNeura : Pass<"lower-affine-to-neura", "func::FuncOp"> {
     Converts perfectly nested affine.for loops directly to Neura dialect using 
     loop_control operations, avoiding the need to flatten to LLVM IR first.
     This preserves loop structure information for better optimization on 
-    dataflow architectures.
+    dataflow architectures. Loops with the same parent run in program order:
+    each one after the first starts from the done signal of the loop before
+    it, the negated valid signal of that neura.loop_control granted by itself.
   }];
   let constructor = "mlir::createLowerAffineToNeuraPass()";
   let dependentDialects = ["mlir::neura::NeuraDialect",

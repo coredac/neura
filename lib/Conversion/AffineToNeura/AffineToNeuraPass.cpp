@@ -22,6 +22,7 @@
 
 #include "NeuraDialect/NeuraDialect.h"
 #include "NeuraDialect/NeuraOps.h"
+#include "NeuraDialect/Util/LoopControlUtils.h"
 #include "llvm/Support/raw_ostream.h"
 #include <memory>
 
@@ -426,8 +427,9 @@ struct AffineApplyLowering : public OpRewritePattern<affine::AffineApplyOp> {
 };
 
 // Converts affine.for loops to neura.loop_control with dataflow semantics.
-// Creates constant true for top-level loops, reuses parent's valid signal for
-// nested loops.
+// Creates constant true for the first top-level loop, reuses parent's valid
+// signal for the first loop nested in a loop, and starts every other loop from
+// the done signal of the sibling loop before it.
 //
 // Example 1 - Simple single loop:
 // Before: affine.for %i = 0 to 10 {
@@ -460,6 +462,23 @@ struct AffineApplyLowering : public OpRewritePattern<affine::AffineApplyOp> {
 //         %i, %valid1 = "neura.loop_control"(%c_true) <{end = 100, start = 5,
 //         step = 2}> : (i1) -> (index, i1) %val = neura.load_indexed %A[%i :
 //         index] memref<100xf32> : f32
+//
+// Example 4 - Sibling loops (the second starts when the first is done):
+// Before: affine.for %i = 0 to 10 {
+//           affine.store %c, %A[%i] : memref<10xf32>
+//         }
+//         affine.for %j = 0 to 10 {
+//           %val = affine.load %A[%j] : memref<10xf32>
+//         }
+// After:  %c_true = neura.constant 1 : i1
+//         %i, %valid_i = "neura.loop_control"(%c_true) <{end = 10, start = 0,
+//         step = 1}> : (i1) -> (index, i1)
+//         neura.store_indexed %c to %A[%i : index] memref<10xf32> : f32
+//         %exit_i = "neura.not"(%valid_i) : (i1) -> i1
+//         %done_i = neura.grant_predicate %exit_i, %exit_i : i1, i1 -> i1
+//         %j, %valid_j = "neura.loop_control"(%done_i) <{end = 10, start = 0,
+//         step = 1}> : (i1) -> (index, i1)
+//         %val = neura.load_indexed %A[%j : index] memref<10xf32> : f32
 struct AffineForLowering : public OpRewritePattern<affine::AffineForOp> {
   const LoopNestAnalysis &analysis;
   llvm::DenseMap<Operation *, Value> &loopValidSignals;
@@ -491,9 +510,20 @@ struct AffineForLowering : public OpRewritePattern<affine::AffineForOp> {
     Type i1_type = rewriter.getI1Type();
     Value parent_valid;
 
-    // Optimization: Reuse parent loop's valid signal for nested loops.
-    // This avoids creating redundant initialization for each nested loop.
-    if (loopInfo && loopInfo->parent) {
+    // Sibling loops run in program order: a loop that follows another loop
+    // with the same parent starts when that loop is done, so that it sees the
+    // memory the earlier loop wrote.
+    if (LoopInfo *previous_sibling = analysis.getPreviousSiblingLoop(for_op)) {
+      auto it = loopValidSignals.find(previous_sibling->loop.getOperation());
+      if (it == loopValidSignals.end()) {
+        return for_op.emitError(
+            "[affine2neura] Cannot order sibling loops: the loop before this "
+            "one is not lowered yet");
+      }
+      parent_valid = createLoopDoneSignal(rewriter, loc, it->second);
+    } else if (loopInfo && loopInfo->parent) {
+      // Optimization: Reuse parent loop's valid signal for nested loops.
+      // This avoids creating redundant initialization for each nested loop.
       // This is a nested loop - try to reuse parent's loop_valid signal
       auto it = loopValidSignals.find(loopInfo->parent->loop.getOperation());
       if (it != loopValidSignals.end()) {
