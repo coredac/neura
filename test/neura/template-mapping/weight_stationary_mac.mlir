@@ -64,14 +64,14 @@ module {
 // YAML: index_per_ii: 0
 // YAML-NEXT: operations:
 // YAML-NEXT: - opcode: "STORE"
-// YAML: operand: "arg2"
+// YAML: operand: "ptr2"
 // YAML-NEXT: color: "RED"
 // YAML-NEXT: access: "address"
 // YAML-NEXT: offsets: [0, 1]
 // YAML: opcode: "LOAD"
 // YAML: access: "address"
 // YAML: opcode: "MUL_ADD"
-// YAML: operand: "arg1"
+// YAML: operand: "ptr1"
 // YAML-NEXT: color: "RED"
 // YAML-NEXT: access: "value"
 // YAML-NEXT: offsets: [1]
@@ -80,25 +80,25 @@ module {
 // ASM-EMPTY:
 // ASM-NEXT: PE(1,0):
 // ASM-NEXT: {
-// ASM-NEXT:   STORE, [NORTH, RED], [address(arg2, 0, 1)] (t=3, inv_iters=0)
+// ASM-NEXT:   STORE, [NORTH, RED], [address(ptr2, 0, 1)] (t=3, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=0)
 // ASM-EMPTY:
 // ASM-NEXT: PE(0,1):
 // ASM-NEXT: {
-// ASM-NEXT:   LOAD, [address(arg0, 1, 3)] -> [EAST, RED] (t=1, inv_iters=0)
+// ASM-NEXT:   LOAD, [address(ptr0, 1, 3)] -> [EAST, RED] (t=1, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=0)
 // ASM-EMPTY:
 // ASM-NEXT: PE(1,1):
 // ASM-NEXT: {
-// ASM-NEXT:   MUL_ADD, [WEST, RED], [value(arg1, 1)], [NORTH, RED] -> [SOUTH, RED] (t=2, inv_iters=0)
+// ASM-NEXT:   MUL_ADD, [WEST, RED], [value(ptr1, 1)], [NORTH, RED] -> [SOUTH, RED] (t=2, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=0)
 // ASM-EMPTY:
 // ASM-NEXT: PE(0,2):
 // ASM-NEXT: {
-// ASM-NEXT:   LOAD, [address(arg0, 0, 2)] -> [EAST, RED] (t=0, inv_iters=0)
+// ASM-NEXT:   LOAD, [address(ptr0, 0, 2)] -> [EAST, RED] (t=0, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=0)
 // ASM-EMPTY:
 // ASM-NEXT: PE(1,2):
 // ASM-NEXT: {
-// ASM-NEXT:   MUL, [WEST, RED], [value(arg1, 0)] -> [SOUTH, RED] (t=1, inv_iters=0)
+// ASM-NEXT:   MUL, [WEST, RED], [value(ptr1, 0)] -> [SOUTH, RED] (t=1, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=0)

@@ -224,10 +224,10 @@
 // ASM-NEXT:   DATA_MOV, [NORTH, RED] -> [$0] (t=3, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=3)
 // ASM-NEXT: {
-// ASM-NEXT:   GEP, [arg1], [$0] -> [EAST, RED] (t=5, inv_iters=0)
+// ASM-NEXT:   GEP, [ptr1], [$0] -> [EAST, RED] (t=5, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=5)
 // ASM-NEXT: {
-// ASM-NEXT:   GEP, [arg3], [$0] -> [EAST, RED] (t=6, inv_iters=0)
+// ASM-NEXT:   GEP, [ptr3], [$0] -> [EAST, RED] (t=6, inv_iters=0)
 // ASM-NEXT: } (idx_per_ii=6)
 // ASM-NEXT: {
 // ASM-NEXT:   PHI_START, [$1], [$8] -> [EAST, RED] (t=7, inv_iters=0)

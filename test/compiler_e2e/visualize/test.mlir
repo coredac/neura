@@ -42,7 +42,7 @@ func.func @test_print_op_graph(%a: f32, %b: f32) -> f32 {
 // YAML:                   time_step: 0
 // YAML:                   invalid_iterations: 0
 // YAML:                   src_operands:
-// YAML:                     - operand: "arg0"
+// YAML:                     - operand: "val0"
 // YAML:                   dst_operands:
 // YAML:                     - operand: "EAST"
 // YAML:     - column: 1
@@ -59,7 +59,7 @@ func.func @test_print_op_graph(%a: f32, %b: f32) -> f32 {
 // YAML:                   invalid_iterations: 1
 // YAML:                   src_operands:
 // YAML:                     - operand: "WEST"
-// YAML:                     - operand: "arg1"
+// YAML:                     - operand: "val1"
 // YAML:                   dst_operands:
 // YAML:                     - operand: "EAST"
 // YAML:     - column: 2
@@ -126,11 +126,11 @@ func.func @test_print_op_graph(%a: f32, %b: f32) -> f32 {
 // ASM:  Compiled II: 1
 // ASM:  PE(0,0):
 // ASM:  {
-// ASM:    CONSTANT, [arg0] -> [EAST, RED] (t=0, inv_iters=0)
+// ASM:    CONSTANT, [val0] -> [EAST, RED] (t=0, inv_iters=0)
 // ASM:  } (idx_per_ii=0)
 // ASM:  PE(1,0):
 // ASM:  {
-// ASM:    FADD, [WEST, RED], [arg1] -> [EAST, RED] (t=1, inv_iters=1)
+// ASM:    FADD, [WEST, RED], [val1] -> [EAST, RED] (t=1, inv_iters=1)
 // ASM:  } (idx_per_ii=0)
 // ASM:  PE(2,0):
 // ASM:  {

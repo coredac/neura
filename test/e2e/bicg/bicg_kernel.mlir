@@ -423,7 +423,7 @@
 // YAML-NEXT:                   time_step: 0
 // YAML-NEXT:                   invalid_iterations: 0
 // YAML-NEXT:                   src_operands:
-// YAML-NEXT:                     - operand: "arg0"
+// YAML-NEXT:                     - operand: "val0"
 // YAML-NEXT:                       color: "RED"
 // YAML-NEXT:                   dst_operands:
 // YAML-NEXT:                     - operand: "$0"
@@ -548,7 +548,7 @@
 // ASM: # Compiled II: 12
 // ASM:  PE(0,0):
 // ASM-NEXT:  {
-// ASM-NEXT:    CONSTANT, [arg0] -> [$0] (t=0, inv_iters=0)
+// ASM-NEXT:    CONSTANT, [val0] -> [$0] (t=0, inv_iters=0)
 // ASM-NEXT:  } (idx_per_ii=0)
 // ASM-NEXT:  {
 // ASM-NEXT:    ICMP_SGT, [$0], [#0] -> [$0] (t=1, inv_iters=0)

@@ -227,7 +227,7 @@
 // YAML-NEXT:                    time_step: 2
 // YAML-NEXT:                    invalid_iterations: 0
 // YAML-NEXT:                    src_operands:
-// YAML-NEXT:                      - operand: "arg0"
+// YAML-NEXT:                      - operand: "ptr0"
 // YAML-NEXT:                        color: "RED"
 // YAML-NEXT:                      - operand: "NORTH"
 // YAML-NEXT:                        color: "RED"
