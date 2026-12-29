@@ -14,7 +14,7 @@
 // RUN:   --architecture-spec=%S/../arch_spec/architecture_express_links.yaml \
 // RUN:   | FileCheck %s
 
-func.func @loop_test_skip_links_hop_distance() -> f32 {
+func.func @loop_test_express_links_hop_distance() -> f32 {
   %n        = llvm.mlir.constant(10 : i64) : i64
   %c0       = llvm.mlir.constant(0  : i64) : i64
   %c1       = llvm.mlir.constant(1  : i64) : i64
@@ -33,4 +33,4 @@ func.func @loop_test_skip_links_hop_distance() -> f32 {
   return %result : f32
 }
 
-// CHECK: func.func @loop_test_skip_links_hop_distance() -> f32 attributes {{{.*}}mapping_info = {compiled_ii = 4 : i32, {{.*}}rec_mii = 4 : i32
+// CHECK: func.func @loop_test_express_links_hop_distance() -> f32 attributes {{{.*}}mapping_info = {compiled_ii = 4 : i32, {{.*}}rec_mii = 4 : i32
