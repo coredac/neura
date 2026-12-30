@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <queue>
 #include <string>
 #include <vector>
 
@@ -577,6 +578,36 @@ void Architecture::applyLinkOverrides(
   }
 }
 
+// Computes the fewest link hops between all tiles with a breadth-first search
+// from every tile over its outgoing links.
+void Architecture::computeHopDistances() {
+  // Tile ids are y * columns + x and cover the whole grid, including removed
+  // tiles, so the table needs one row per grid position.
+  const int grid_size = getPerCgraRows() * getPerCgraColumns();
+  hop_distances_.assign(grid_size, std::vector<int>(grid_size, -1));
+
+  for (Tile *src_tile : getAllTiles()) {
+    std::vector<int> &distances = hop_distances_[src_tile->getId()];
+    std::queue<Tile *> queue{};
+    distances[src_tile->getId()] = 0;
+    queue.push(src_tile);
+
+    while (!queue.empty()) {
+      Tile *tile = queue.front();
+      queue.pop();
+      for (Link *link : tile->getOutLinks()) {
+        Tile *dst_tile = link->getDstTile();
+        if (distances[dst_tile->getId()] == -1) {
+          auto dst_tile_distance = distances[tile->getId()] + 1;
+          distances[dst_tile->getId()] = dst_tile_distance;
+          queue.push(dst_tile);
+          max_hop_distance_ = std::max(max_hop_distance_, dst_tile_distance);
+        }
+      }
+    }
+  }
+}
+
 // Main constructor - handles all cases internally.
 Architecture::Architecture(int multi_cgra_rows, int multi_cgra_columns,
                            BaseTopology multi_cgra_base_topology,
@@ -606,6 +637,7 @@ Architecture::Architecture(int multi_cgra_rows, int multi_cgra_columns,
   applyTileOverrides(tile_overrides);
   createLinks(link_defaults, per_cgra_base_topology);
   applyLinkOverrides(link_overrides);
+  computeHopDistances();
 }
 
 std::unique_ptr<Architecture> Architecture::cloneWithNewDimensions(
@@ -705,6 +737,15 @@ std::vector<Link *> Architecture::getAllLinks() const {
     }
   }
   return all_links;
+}
+
+int Architecture::getHopDistance(const Tile *src_tile,
+                                 const Tile *dst_tile) const {
+  assert(src_tile && dst_tile && "Expected two tiles");
+  assert(getTile(src_tile->getX(), src_tile->getY()) == src_tile &&
+         getTile(dst_tile->getX(), dst_tile->getY()) == dst_tile &&
+         "Expected tiles of this architecture");
+  return hop_distances_[src_tile->getId()][dst_tile->getId()];
 }
 
 void Architecture::removeLink(int link_id) {

@@ -11,7 +11,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <cassert>
@@ -182,6 +181,33 @@ bool is_non_materialized(Operation *op) {
 } // namespace mlir
 
 namespace {
+// Returns the tile of the op's last mapped location.
+Tile *getLastTile(Operation *op, const MappingState &mapping_state) {
+  std::vector<MappingLoc> locs = mapping_state.getAllLocsOfOp(op);
+  assert(!locs.empty() && "No locations found for op");
+  Tile *tile = dyn_cast<Tile>(locs.back().resource);
+  assert(tile && "Expected the op to be bound to a Tile");
+  return tile;
+}
+
+// Returns true if links connect every producer to the tile and the tile to
+// every backward user.
+bool isConnected(Tile *tile, ArrayRef<Tile *> producer_tiles,
+                 ArrayRef<Tile *> backward_user_tiles,
+                 const Architecture &architecture) {
+  for (Tile *producer_tile : producer_tiles) {
+    if (architecture.getHopDistance(producer_tile, tile) < 0) {
+      return false;
+    }
+  }
+  for (Tile *backward_user_tile : backward_user_tiles) {
+    if (architecture.getHopDistance(tile, backward_user_tile) < 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Traverses (backward) the operation graph starting from the given operation
 // towards reserve_value.
 void traverseAlongPath(Operation *op, Value reserve_value,
@@ -955,23 +981,17 @@ Operation *mlir::neura::getMaterializedProducer(Value operand) {
 }
 
 int mlir::neura::getPhysicalHops(const std::vector<Operation *> &producers,
-                                 Tile *tile,
+                                 Tile *tile, const Architecture &architecture,
                                  const MappingState &mapping_state) {
 
-  // Counts the number of physical hops from the producers to the tile.
+  // Counts the number of link hops from the producers to the tile.
   int hops = 0;
 
   for (Operation *producer : producers) {
-    // Get the last location of the producer.
-    std::vector<MappingLoc> producer_locs =
-        mapping_state.getAllLocsOfOp(producer);
-    assert(!producer_locs.empty() && "No locations found for producer");
-
-    MappingLoc producer_loc = producer_locs.back();
-    Tile *producer_tile = dyn_cast<Tile>(producer_loc.resource);
-    assert(producer_tile && "Producer location must be a Tile");
-    hops += std::abs(producer_tile->getX() - tile->getX()) +
-            std::abs(producer_tile->getY() - tile->getY());
+    Tile *producer_tile = getLastTile(producer, mapping_state);
+    int producer_hops = architecture.getHopDistance(producer_tile, tile);
+    assert(producer_hops >= 0 && "Expected the producer to reach the tile");
+    hops += producer_hops;
   }
   return hops;
 }
@@ -1113,8 +1133,9 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
   // max-heap to prioritize locations with higher awards.
   std::map<MappingLoc, int> locs_with_award;
 
-  // Assembles all the producers.
+  // Assembles all the producers and the tiles they end on.
   std::vector<Operation *> producers;
+  std::vector<Tile *> producer_tiles;
   for (Value operand : op->getOperands()) {
     if (isConfiguredMemrefAddress(op, operand)) {
       continue;
@@ -1126,10 +1147,12 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
     Operation *producer = getMaterializedProducer(operand);
     assert(producer && "Expected a materialized producer");
     producers.push_back(producer);
+    producer_tiles.push_back(getLastTile(producer, mapping_state));
   }
 
-  // Assembles all the backward users if exist.
+  // Assembles all the backward users if exist, and the tiles they end on.
   std::vector<Operation *> backward_users;
+  std::vector<Tile *> backward_user_tiles;
   for (Operation *user : getCtrlMovUsers(op)) {
     neura::CtrlMovOp ctrl_mov = dyn_cast<neura::CtrlMovOp>(user);
     assert(ctrl_mov && "Expected user to be a CtrlMovOp");
@@ -1139,6 +1162,8 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
            "Expected materialized operation of ctrl_mov to be a "
            "PhiOp/InvariantOp/CarryOp.");
     backward_users.push_back(materialized_backward_op);
+    backward_user_tiles.push_back(
+        getLastTile(materialized_backward_op, mapping_state));
   }
 
   LLVM_DEBUG(llvm::dbgs() << "[calculateAward] Operation: " << *op
@@ -1171,6 +1196,16 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
                  << "\n");
       continue; // Skip tiles that cannot support the operation.
     }
+
+    // Skips unconnected tiles, because canReachLocInTime fails on them at every
+    // step.
+    if (!isConnected(tile, producer_tiles, backward_user_tiles, architecture)) {
+      LLVM_DEBUG(llvm::dbgs()
+                 << "[calculateAward] Tile<" << tile->getX() << ", "
+                 << tile->getY() << "> is not connected to the producers or "
+                 << "backward users of operation: " << *op << "\n");
+      continue;
+    }
     int earliest_start_time_step = target_level;
     for (Operation *producer : producers) {
       std::vector<MappingLoc> producer_locs =
@@ -1200,13 +1235,13 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
     int tile_award = 0;
 
     // Computes proximity bonus to producers. Closer tiles get higher scores.
-    int hops_to_producers = getPhysicalHops(producers, tile, mapping_state);
-    // Calculates the maximum possible distance.
-    int kMaxDist =
-        (architecture.getPerCgraRows() + architecture.getPerCgraColumns() - 2);
+    int hops_to_producers =
+        getPhysicalHops(producers, tile, architecture, mapping_state);
+    // Uses the largest hop distance between connected tiles as the maximum
+    // distance.
+    int kMaxDist = architecture.getMaxHopDistance();
     int max_hops = static_cast<int>(producers.size()) * kMaxDist;
-    int proximity_bonus =
-        std::max(0, max_hops - hops_to_producers) * kAwardProximityScale;
+    int proximity_bonus = (max_hops - hops_to_producers) * kAwardProximityScale;
     tile_award += proximity_bonus;
 
     // Computes proximity bonus to backward users. Closer is better for
@@ -1214,10 +1249,8 @@ mlir::neura::calculateAward(Operation *op, std::set<Operation *> &critical_ops,
     for (MappingLoc &backward_user_loc : backward_users_locs) {
       Tile *backward_tile = dyn_cast<Tile>(backward_user_loc.resource);
       if (backward_tile) {
-        int backward_hops = std::abs(backward_tile->getX() - tile->getX()) +
-                            std::abs(backward_tile->getY() - tile->getY());
-        tile_award += std::max(0, (kMaxDist - backward_hops) *
-                                      kAwardBackwardProximityScale);
+        int backward_hops = architecture.getHopDistance(tile, backward_tile);
+        tile_award += (kMaxDist - backward_hops) * kAwardBackwardProximityScale;
       }
     }
 
