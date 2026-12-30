@@ -147,6 +147,20 @@ LoopNestAnalysis::getChildLoops(affine::AffineForOp loop) const {
               : llvm::ArrayRef<LoopInfo *>();
 }
 
+// Gets the previous sibling loop.
+LoopInfo *
+LoopNestAnalysis::getPreviousSiblingLoop(affine::AffineForOp loop) const {
+  LoopInfo *info = getLoopInfo(loop);
+  if (!info) {
+    return nullptr;
+  }
+  llvm::ArrayRef<LoopInfo *> siblings =
+      info->parent ? llvm::ArrayRef<LoopInfo *>(info->parent->children)
+                   : getTopLevelLoops();
+  const auto *it = llvm::find(siblings, info);
+  return it == siblings.begin() ? nullptr : *std::prev(it);
+}
+
 // Debug Output Implementation
 void LoopNestAnalysis::dump() const {
   llvm::errs() << "=== Loop Nest Analysis ===\n";

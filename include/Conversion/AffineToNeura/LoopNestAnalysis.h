@@ -59,6 +59,9 @@ public:
   LoopInfo *getParentLoop(affine::AffineForOp loop) const; // Gets parent loop.
   llvm::ArrayRef<LoopInfo *>
   getChildLoops(affine::AffineForOp loop) const; // Gets child loops.
+  /// Gets the loop that precedes the given loop in program order among the
+  /// loops with the same parent, or nullptr if the given loop is the first.
+  LoopInfo *getPreviousSiblingLoop(affine::AffineForOp loop) const;
 
   /// Debug interface - Prints analysis results.
   void dump() const;
