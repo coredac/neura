@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 
 namespace mlir {
 namespace neura {
@@ -42,6 +43,42 @@ Tile *getPlacedTile(Operation *op, const Architecture &architecture) {
   }
 
   return tile;
+}
+
+// Reads an optional modulo-II time_slot constraint from either
+// `placement = {x = ..., y = ..., time_slot = <t>}` or `prism.time_slot = <t>`.
+// Returns false if the attribute is malformed or out of range for `ii`.
+bool getRequestedTimeSlot(Operation *op, int ii,
+                          std::optional<int> &requested_slot) {
+  requested_slot = std::nullopt;
+  Attribute slot_attr;
+  if (auto placement = op->getAttrOfType<DictionaryAttr>(attr::kPlacement)) {
+    slot_attr = placement.get("time_slot");
+  }
+  if (!slot_attr) {
+    slot_attr = op->getAttr("prism.time_slot");
+  }
+  if (!slot_attr) {
+    return true;
+  }
+  auto int_attr = dyn_cast<IntegerAttr>(slot_attr);
+  if (!int_attr) {
+    op->emitError("Template mapping time_slot must be an integer attribute");
+    return false;
+  }
+  int slot = static_cast<int>(int_attr.getInt());
+  if (slot < 0) {
+    op->emitError() << "Template mapping time_slot must be non-negative, got "
+                    << slot;
+    return false;
+  }
+  // If the requested slot exceeds the current II, let MapToAcceleratorPass
+  // advance II rather than emitting a hard diagnostic.
+  if (slot >= ii) {
+    return false;
+  }
+  requested_slot = slot;
+  return true;
 }
 
 // All dynamic data must originate in a mapped operation, including LD Tiles.
@@ -131,15 +168,24 @@ bool TemplateMapping::map(
                   std::abs(source_tile->getY() - tile->getY()));
       }
     }
+    int ii = mapping_state.getII();
+    std::optional<int> requested_slot;
+    if (!getRequestedTimeSlot(op, ii, requested_slot)) {
+      return false;
+    }
+
     int routing_slack =
         architecture.getPerCgraRows() + architecture.getPerCgraColumns();
-    int last_time_step =
-        first_time_step + routing_slack + mapping_state.getII();
+    int last_time_step = first_time_step + routing_slack +
+                         (requested_slot.has_value() ? 2 * ii : ii);
 
     bool mapped = false;
 
     for (int time_step = first_time_step; time_step <= last_time_step;
          ++time_step) {
+      if (requested_slot.has_value() && (time_step % ii) != *requested_slot) {
+        continue;
+      }
       MappingLoc target_loc = {
           tile,
           time_step,
@@ -159,10 +205,11 @@ bool TemplateMapping::map(
     }
   }
 
-  // Removes the placement attribute from the input IR.
+  // Removes the placement and optional prism.time_slot attributes from the IR.
   for (const auto &[op, level] : sorted_ops_with_levels) {
     (void)level;
     op->removeAttr(attr::kPlacement);
+    op->removeAttr("prism.time_slot");
   }
 
   return true;

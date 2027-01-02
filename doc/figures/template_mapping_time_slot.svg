@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 490" width="900" height="490" role="img">
+  <title>Neura TemplateMapping before and after: spatial-only vs. explicit modulo-II time_slot</title>
+  <defs>
+    <marker id="a_000000" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#000000"/></marker>
+    <marker id="a_c51717" viewBox="0 0 5.6 3.5" markerWidth="5.6" markerHeight="3.5" refX="5.4" refY="1.75" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0,0 L 5.6,1.75 L 0,3.5 L 1.34,1.75 Z" fill="#c51717"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="229" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11" text-anchor="middle" font-weight="bold">Before (main): Spatial-Only TemplateMapping</text>
+  <text x="671" y="22" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="11" text-anchor="middle" font-weight="bold">After: Spatial-Temporal TemplateMapping with time_slot</text>
+
+  <!-- Left -->
+  <rect x="14" y="32" width="430" height="292" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="22" y="46" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#555555" font-style="italic">MapToAcceleratorPass rejects mapping-mode=spatial-temporal for template</text>
+
+  <rect x="36" y="64" width="386" height="58" fill="#e8f6ff" stroke="#004455" stroke-width="1"/>
+  <text x="229" y="81" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">Input MLIR (spatial-only placement)</text>
+  <text x="229" y="96" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">%lhs = neura.constant {placement = {x = 0, y = 0}}</text>
+  <text x="229" y="109" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">%rhs = neura.constant {placement = {x = 2, y = 0}}  |  %r = neura.add {x = 1, y = 0}</text>
+
+  <path d="M 229,122 L 229,148" fill="none" stroke="#000000" stroke-width="1" marker-end="url(#a_000000)"/>
+
+  <rect x="36" y="148" width="386" height="62" fill="#f3f3f3" stroke="#000000" stroke-width="1"/>
+  <text x="229" y="166" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">TemplateMapping (II = 1 only)</text>
+  <text x="229" y="182" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">• Hard error if mapping-mode = spatial-temporal</text>
+  <text x="229" y="196" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">• Ignores user-defined modulo-II time_slot; 3 ops require 3 PEs</text>
+
+  <!-- 3 PEs -->
+  <rect x="46" y="232" width="106" height="44" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="99" y="249" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">PE(0,0)</text>
+  <text x="99" y="264" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">const #1 (t=0)</text>
+
+  <rect x="176" y="232" width="106" height="44" fill="#ecffd7" stroke="#2b5400" stroke-width="0.9"/>
+  <text x="229" y="249" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">PE(1,0)</text>
+  <text x="229" y="264" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">add (t=1)</text>
+
+  <rect x="306" y="232" width="106" height="44" fill="#e8f6ff" stroke="#004455" stroke-width="0.9"/>
+  <text x="359" y="249" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">PE(2,0)</text>
+  <text x="359" y="264" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" text-anchor="middle">const #2 (t=0)</text>
+
+  <path d="M 152,254 L 176,254" fill="none" stroke="#000000" stroke-width="1" marker-end="url(#a_000000)"/>
+  <path d="M 306,254 L 282,254" fill="none" stroke="#000000" stroke-width="1" marker-end="url(#a_000000)"/>
+  <text x="229" y="302" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#555555" text-anchor="middle" font-style="italic">3 PEs occupied; cannot fold ops onto shared PE via II &gt; 1</text>
+
+  <!-- Right -->
+  <rect x="456" y="32" width="430" height="292" fill="#ffffff" stroke="#000000" stroke-width="1.25"/>
+  <text x="464" y="46" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#555555" font-style="italic">mapping-strategy=template mapping-mode=spatial-temporal (compiled_ii = 2)</text>
+
+  <rect x="478" y="64" width="386" height="58" fill="#e8f6ff" stroke="#004455" stroke-width="1"/>
+  <text x="671" y="81" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">Input MLIR (placement + optional time_slot / prism.time_slot)</text>
+  <text x="671" y="96" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">%lhs: {x=0, y=0, time_slot=0}  |  %rhs: {x=0, y=0, time_slot=1}</text>
+  <text x="671" y="109" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle">%result = neura.add(%lhs, %rhs) {x=1, y=0, time_slot=1}</text>
+
+  <path d="M 671,122 L 671,144" fill="none" stroke="#000000" stroke-width="1" marker-end="url(#a_000000)"/>
+
+  <rect x="478" y="144" width="386" height="54" fill="#fffbd7" stroke="#544300" stroke-width="1.1"/>
+  <text x="671" y="160" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="9" text-anchor="middle" font-weight="bold">Updated TemplateMapping + MapToAcceleratorPass</text>
+  <text x="671" y="175" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.8" text-anchor="middle">1. Advances II until II &gt; max(time_slot)  2. Constrains (time_step % II) == time_slot</text>
+  <text x="671" y="189" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="7.8" text-anchor="middle">3. Auto-routes operands across links &amp; per-tile registers (R0, R8) to GenerateCodePass</text>
+
+  <path d="M 671,198 L 671,218" fill="none" stroke="#000000" stroke-width="1" marker-end="url(#a_000000)"/>
+
+  <!-- Resource allocation table inside After -->
+  <rect x="488" y="218" width="90" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="578" y="218" width="138" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="716" y="218" width="138" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <text x="533" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">Tile (II=2)</text>
+  <text x="647" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">t % 2 == 0</text>
+  <text x="785" y="233" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">t % 2 == 1</text>
+
+  <rect x="488" y="240" width="90" height="24" fill="#e8f6ff" stroke="#004455" stroke-width="0.7"/>
+  <rect x="578" y="240" width="138" height="24" fill="#ecffd7" stroke="#2b5400" stroke-width="0.7"/>
+  <rect x="716" y="240" width="138" height="24" fill="#ecffd7" stroke="#2b5400" stroke-width="0.7"/>
+  <text x="533" y="256" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">PE(0,0)</text>
+  <text x="647" y="256" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">const #1 (t=0)</text>
+  <text x="785" y="256" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">const #2 (t=1)</text>
+
+  <rect x="488" y="264" width="90" height="24" fill="#e8f6ff" stroke="#004455" stroke-width="0.7"/>
+  <rect x="578" y="264" width="138" height="24" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="716" y="264" width="138" height="24" fill="#ecffd7" stroke="#2b5400" stroke-width="0.7"/>
+  <text x="533" y="280" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" text-anchor="middle" font-weight="bold">PE(1,0)</text>
+  <text x="647" y="280" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#888888" text-anchor="middle">(idle)</text>
+  <text x="785" y="280" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">add(%lhs, %rhs) (t=3)</text>
+
+  <text x="671" y="308" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8" fill="#c51717" text-anchor="middle" font-weight="bold">2 PEs only • backward-compatible when time_slot is omitted</text>
+
+  <!-- Bottom Table -->
+  <rect x="14" y="340" width="126" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="340" width="366" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="340" width="380" height="22" fill="#f3f3f3" stroke="#000000" stroke-width="0.7"/>
+  <text x="148" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Before (main)</text>
+  <text x="514" y="355" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">After (feat/template-time-slot)</text>
+
+  <rect x="14" y="362" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="362" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="362" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="377" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Mapping Mode</text>
+  <text x="148" y="377" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">spatial-only only</text>
+  <text x="514" y="377" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">Both spatial-only and spatial-temporal</text>
+
+  <rect x="14" y="384" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="384" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="384" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="399" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Time Control</text>
+  <text x="148" y="399" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">Automatic time_step only</text>
+  <text x="514" y="399" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">Optional placement.time_slot / prism.time_slot (t % II)</text>
+
+  <rect x="14" y="406" width="126" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="140" y="406" width="366" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <rect x="506" y="406" width="380" height="22" fill="#ffffff" stroke="#000000" stroke-width="0.7"/>
+  <text x="22" y="421" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" font-weight="bold">Verification</text>
+  <text x="148" y="421" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5">spatial-only template tests</text>
+  <text x="514" y="421" font-family="'Times New Roman', Times, 'Liberation Serif', serif" font-size="8.5" fill="#c51717" font-weight="bold">add_constant + weight_stationary_mac + temporal_time_slot PASS</text>
+</svg>

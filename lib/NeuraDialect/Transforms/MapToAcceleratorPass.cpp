@@ -130,16 +130,10 @@ struct MapToAcceleratorPass
       mapping_strategy_str = attr::val::kHeuristic;
     }
 
-    // The template strategy uses the placement written by a spatial template.
-    // It currently supports spatial-only mapping because every materialized
-    // operation is assigned to a dedicated hardware tile.
+    // The template strategy uses the placement (and optional modulo-II
+    // time_slot) written by a frontend template, supporting both spatial-only
+    // and spatial-temporal mapping modes.
     if (mapping_strategy_str == attr::val::kTemplate) {
-      if (!is_spatial_only) {
-        llvm::errs() << "[MapToAcceleratorPass] Template mapping requires "
-                        "spatial-only mapping mode.\n";
-        return false;
-      }
-
       mapping_strategy = std::make_unique<TemplateMapping>();
       resolved_mapping_strategy = attr::val::kTemplate.str();
       return true;
